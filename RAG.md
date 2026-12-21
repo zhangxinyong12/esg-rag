@@ -164,7 +164,7 @@ docker compose exec -T db pg_dump -U postgres -d esg -Fc --exclude-table-data=ra
 docker compose exec -T db pg_restore --list /backups/research.dump
 ```
 
-恢复演练使用新的 Compose 项目名、全新的 `ESG_HOME` 和数据库名。以下命令在单独终端中执行，先确认目录与端口没有被使用。只在该终端内设置变量，避免指向在线实例。
+恢复演练使用新的 Compose 项目名、全新的 `ESG_HOME` 和数据库名。注意：`docker-compose.yml` 顶层 `name: esg-rag` 固定了项目名，目录名不会改变它——把仓库复制到其他目录做隔离部署时，必须始终加 `-p <新项目名>`（命令行 `-p` 优先于 `name:` 字段），否则 `up`/`down` 会作用到与主部署相同的容器与端口，造成误停或误删。以下命令在单独终端中执行，先确认目录与端口没有被使用。只在该终端内设置变量，避免指向在线实例。
 
 ```powershell
 $env:COMPOSE_PROJECT_NAME='esg-rag-restore'
