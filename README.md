@@ -1,108 +1,137 @@
-# esg-rag
+# esg-rag · 中文 ESG 报告研究问答
 
-A 股上市公司 ESG 报告公开爬虫：从巨潮资讯网按披露年份检索 ESG/可持续发展/社会责任报告公告，下载 PDF 原件并落结构化元数据。内置沪深 300 白名单模式，开箱即可拉取沪深 300 成分股近三个报告期（披露年 2023/2024/2025，对应 2022/2023/2024 报告期）的报告语料。
+面向中文 ESG（环境、社会与治理）叙述性报告的本地研究问答系统：对固定的 20 家 A 股上市公司、2022—2025 四个报告年度共 80 份中文全文，提供带原文页码引用的检索问答、双切片策略配对评测与本机可选的实验同步。项目由爬虫、Python 检索服务（PostgreSQL 16 + pgvector）、MinerU 官方解析与百炼 OCR、Next.js 前台与管理后台组成，全部通过 Docker Compose 运行，除 Web 端口外不对外暴露任何服务。
 
-## 项目定位
+- 仓库：<https://github.com/zhangxinyong12/esg-rag>
+- 许可：代码 MIT；报告 PDF 版权归披露公司与巨潮资讯网，不随本仓库分发
 
-本项目聚焦 **ESG 叙述性问答**（RAG），用于理解战略、措施、风险与治理，支持跨公司、跨年对比。首版已用沪深 300 白名单内 20 家公司、2022—2025 四个报告年的 80 份中文全文跑通。精确数值及复杂表格请核对原页。下方采集说明保留早期三年批次的统计口径。
+## 架构
 
-## 中文问答
+```
+浏览器 ── 127.0.0.1:3000 ──> Next.js 前台/管理后台（唯一暴露端口）
+                                │ 同源代理 /api/*
+                                ▼
+                        FastAPI (api, 内部网络)
+                                │ 角色隔离凭据
+                                ▼
+              PostgreSQL 16 + pgvector (db, internal 网络)
+                                ▲
+   一次性作业（fetch/build/embed/eval/parse/ocr/experiment/sync）
+                                │
+                百炼（向量/重排/生成/OCR）、MinerU 官方 API
+```
 
-前台使用 Next.js，管理后台与研究问答共用本机入口。Python 服务、PostgreSQL 和 pgvector 都由 Docker Compose 运行。[部署、导入、评测、备份与管理](RAG.md)列出了完整操作。
+- **db**：pgvector 官方镜像，数据落在 `ESG_HOME`（默认 `./.rag/stack`），仅内部网络。
+- **api**：检索、问答、引文校验、管理后台接口；无文件系统密钥之外的环境。
+- **web**：Next.js，仅映射 `127.0.0.1:ESG_PORT`（默认 3000），浏览器不持有数据库与模型凭据。
+- **jobs/fetch/parse/ocr/benchmark/sync**：按需运行的一次性作业（Compose profiles [tools]），不常驻。
+- 密钥只通过根目录 `.env`（人工创建）与容器凭据目录注入，不进镜像、不进日志、不进 Git。
+
+## 最短可执行路径
+
+首次克隆后，在项目根目录依次执行（PowerShell 与 bash 通用，差异另行标注）：
 
 ```bash
-# 全新安装先按 .env.example 配置 .env。已有配置请保留。
+# 1. 克隆
+git clone https://github.com/zhangxinyong12/esg-rag.git
+cd esg-rag
+
+# 2. 生成配置：复制模板后编辑 .env，至少填入 DASHSCOPE_API_KEY
+cp .env.example .env          # PowerShell: Copy-Item .env.example .env
+
+# 3. 构建并启动（首次约数分钟；数据库自动初始化与迁移）
 docker compose up -d --build
-docker compose run --rm --no-deps jobs ask "贵州茅台2025年怎样利用酿酒副产物开发可降解包装材料？"
+docker compose ps             # 期望 db/api/web 均 healthy
+
+# 4. 最小样本：拉取 1 份公开 PDF 并建立索引（约 0.02—0.05 元模型费）
+docker compose run --rm --no-deps fetch --code 000157 --year 2022
+docker compose run --rm --no-deps jobs build --code 000157 --year 2022
+docker compose run --rm --no-deps jobs embed
+
+# 5. 提问（CLI 或打开 http://127.0.0.1:3000/）
+docker compose run --rm --no-deps jobs ask "中联重科2022年如何监测三废、治理危废库的废气？"
 ```
 
-打开 [研究问答](http://127.0.0.1:3000/) 或 [管理后台](http://127.0.0.1:3000/admin)。空库启动后请先按部署文档导入原件并建立索引。下文保留独立采集工具的用法。
+Web 回答中的引用按钮会打开对应 PDF 物理页预览。空库或只有 1 份报告时，首页示例会按实际收录范围展示。
 
-## 安装
+需要管理后台（停启用报告、用量与缓存面板）时，签发一次性登录码并粘贴到 `http://127.0.0.1:3000/admin` 登录页：
 
 ```bash
-pip install -r requirements.txt   # 仅 requests + xlrd（xlrd 供 cons 子命令解析 .xls）
+docker compose exec -T api python -m src.rag.admin     # 输出一次性登录码，10 分钟有效
+# PowerShell 管道到剪贴板： docker compose exec -T api python -m src.rag.admin | Set-Clipboard
 ```
 
-Python ≥ 3.9，Windows / macOS / Linux 均可。
+会话为 HttpOnly、SameSite=Strict Cookie，8 小时失效；再次签发会废止之前未用的登录码。
 
-## 快速开始
+## 前置条件
 
-```bash
-# 1. 按披露年份抓取全市场公告列表元数据（巨潮标题检索，自动去重）
-python src/crawler/cninfo_esg_crawler.py list --years 2023 2024 2025
-
-# 2. 拉取指数成分股白名单（默认沪深300，生成 data/whitelist/000300.csv）
-python src/crawler/cninfo_esg_crawler.py cons --index 000300
-
-# 3. 白名单全量下载（约 846 份，支持断点续跑，重跑自动跳过已下载文件）
-python src/crawler/cninfo_esg_crawler.py download --year 2025 --all --stocks data/whitelist/000300.csv
-
-# 3'. 或只下载少量样本试试水
-python src/crawler/cninfo_esg_crawler.py download --year 2025 --limit 3
-```
-
-全量语料约 5~15GB，建议用 `--out` 把 PDF 落到数据盘（元数据 JSON 始终写在仓库 `data/metadata/` 下），并可用 `--workers` 并发提速（默认 2，保守值；遇 403/429/反爬页会自动降为并发 1、间隔 3s）：
-
-```bash
-python src/crawler/cninfo_esg_crawler.py download --year 2025 --all --stocks data/whitelist/000300.csv --out D:/esg-rag/data/raw --workers 4
-```
-
-所有子命令支持 `--help`；`--interval` 控制请求间隔（默认 1 秒，约 1 req/s）。
-
-## 数据说明（2026-12-21 实测）
-
-关键词：可持续发展报告 / ESG报告 / 社会责任报告 / 环境、社会及管治 / 环境、社会及治理 / 环境、社会与治理，标题匹配、按公告 ID 去重。
-
-| 披露年 | 报告期 | 全市场报告类公告 | 全市场公司数 | 沪深300 白名单命中 |
-|---|---|---|---|---|
-| 2023 | 2022 | 1,926 | 1,795 | 278 份 / 239 家 |
-| 2024 | 2023 | 2,345 | 2,157 | 282 份 / 243 家 |
-| 2025 | 2024 | 2,526 | 2,306 | 286 份 / 238 家 |
-| 合计 | — | 6,797 | — | **846 份** |
-
-> 注：本次发布随附的 `downloads_*.json` 登记了截至 2026-12-21 的实际下载进度——2023 披露年已全量拉取（278/278），2024 披露年 280/282，**2025 披露年批次未拉取**。需要补全的用户用同一命令续跑即可（断点续传，自动跳过已下载部分）：
->
-> ```bash
-> python src/crawler/cninfo_esg_crawler.py download --year 2024 --all --stocks data/whitelist/000300.csv --out D:/esg-rag/data/raw
-> python src/crawler/cninfo_esg_crawler.py download --year 2025 --all --stocks data/whitelist/000300.csv --out D:/esg-rag/data/raw
-> ```
-
-- 披露公司数逐年上升（1,795 → 2,157 → 2,306 家）。2025 报告期**并非全市场强制披露**——交易所《可持续发展报告指引》强制主体（约 450 家）从 2026 年披露的 2025 报告期才开始，届时量级应显著跃升。
-- 同一公司同一年可能有中英文两版、修订版，公告数略大于公司数。
-- 样本核验：全为真 PDF（`%PDF` 文件头），0.6MB~47.6MB 不等；存在少量**图片型/扫描件**（启发式：无 `/Font` 对象、纯 JPEG 流），OCR 需求占比以实际下载后的登记元数据为准。
-
-## 产出文件
-
-| 路径 | 内容 | 入库 |
+| 项 | 必需性 | 说明 |
 |---|---|---|
-| `data/whitelist/<指数>.csv` | 成分股名单（代码,简称） | 是 |
-| `data/metadata/esg_announcements_<年>.json` | 全市场公告列表（含报告本体标记 `is_report`、报告期、关键词命中） | 是 |
-| `data/metadata/downloads_<年>.json` / `download_failures_<年>.json` | 下载登记 / 失败清单（以公告ID为键，保存 公告ID↔文件名 回溯映射与实际落盘路径 `saved_path`） | 是 |
-| `data/metadata/<指数>_stocks.json` | 白名单元信息（来源 URL、调样日、成分明细） | 是 |
-| `<out>/<披露年>/<文件名>.pdf` | PDF 原件（支持重跑续传；默认 `data/raw/`，大语料建议 `--out` 指到数据盘） | 否（gitignore） |
+| Docker Engine + Compose v2 | 必需 | 需支持 Linux 容器；Windows 建议 Docker Desktop + WSL2 |
+| 百炼 API Key（`DASHSCOPE_API_KEY`） | 必需 | 北京地域；向量/生成/OCR 按公开原价计费，见 [费用](#费用与数据范围) |
+| 磁盘空间 | 必需 | 最小样本 <100 MB；80 份全量原件约 5—15 GB（建议放数据盘） |
+| MinerU API Token（`MINERU_API_TOKEN`） | 可选 | 仅官方精准解析（mineru 索引）需要 |
+| 本机 Langfuse 实例 + 项目密钥 | 可选 | 仅实验同步；无凭据时本地评测完全可用，见 [docs/LANGFUSE.md](docs/LANGFUSE.md) |
 
-PDF 文件命名规则：`<公司简称>_<股票代码>_<披露年份>_<标题精简>.pdf`，例如 `格力电器_000651_2025_2024年度ESG报告.pdf`。标题自动去掉「关于发布/披露…的公告」包装语并清洗 Windows 非法字符，总长控制在 120 字符内；同目录重名时追加公告ID后 6 位保证唯一；公司简称缺失时代码占位并在登记表标记 `name_pending`。
+宿主机无需安装 Node、Python 或 PostgreSQL；所有构建在容器内完成。
 
-## 数据源与接口要点
+## 配置
 
-- 公告检索：`POST http://www.cninfo.com.cn/new/hisAnnouncement/query`。`searchkey` 为标题分词匹配；`column=szse` 覆盖沪深京三市；`seDate` 过滤披露日期；`pageSize` 上限 30。请求需先访问检索页取得会话 Cookie 并带 `X-Requested-With` 头，参数按浏览器顺序发送，否则服务端会静默返回 0 条（脚本内置健全性检查与重试）。
-- PDF 直链：`http://static.cninfo.com.cn/<adjunctUrl>`。
-- 成分股名单：中证指数官网文件 `oss-ch.csindex.com.cn/.../autofile/cons/<指数>cons.xls`（老式 xls，需 xlrd；akshare 同功能接口走的旧域名已 403）。
+复制 `.env.example` 为 `.env` 后按需填写。变量一览：
+
+| 变量 | 必填 | 作用 | 获取入口 | 示例 |
+|---|---|---|---|---|
+| `DASHSCOPE_API_KEY` | 是 | 百炼向量/重排/生成/OCR 调用 | 阿里云百炼控制台（北京地域 API-Key） | `sk-…` |
+| `ESG_PORT` | 否 | Web 端口，冲突时改 | 自定 | `3000` |
+| `ESG_INDEX` | 否 | 当前索引：`baseline`（PDF 文本）/ `mineru`（结构切片）/ `family`（父子分块） | 自定 | `baseline` |
+| `ESG_HOME` | 否 | 数据库、凭据目录、备份与实验输出位置 | 自定 | `./.rag/stack` |
+| `MINERU_API_TOKEN` | 否 | MinerU 官方精准解析 | [mineru.net API 管理页](https://mineru.net/apiManage/docs) | `eyJ…` |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | 否 | 本机 Langfuse 项目密钥，仅 sync 服务消费 | 自托管实例项目设置，见 [docs/LANGFUSE.md](docs/LANGFUSE.md) | `pk-lf-…` / `sk-lf-…` |
+| `LANGFUSE_DOCKER_HOST` | 否 | 容器内访问 Langfuse 的地址（默认本机回环映射） | 自定 | `http://host.docker.internal:3001` |
+
+安全约定：`.env` 与 `.rag/` 已在 `.gitignore` 与 `.dockerignore` 中排除，绝不提交或进入镜像；一次性登录码、访问令牌与完整配置不要粘贴到工单或聊天。多实例隔离见 [RAG.md](RAG.md) 的备份与恢复章节。
+
+## 费用与数据范围
+
+- 语料范围：沪深 300 白名单内固定 20 家公司 × 2022—2025 报告年 × 各 1 份中文全文 = 80 份、5,577 物理页（清单 [data/rag80.csv](data/rag80.csv)，含巨潮来源与 SHA-256）。
+- 模型费用按北京地域公开原价实报实销：全量 80 份仅建默认向量约 1.9 元；此前一次全流程（建库 + 三模型评测 + 问答调试）实测约 4.3 元。最小样本流程不到 0.1 元。以百炼账单为准，未抵扣免费额度。
+- 公开仓库不含任何 PDF 原件、解析结果、题库金标或密钥；`data/raw/`、`.rag/` 不入库。`data/metadata/downloads_*.json` 等采集登记表在发布快照中剥离本机落盘路径（`saved_path`）字段，该字段仅登记信息，程序不消费。
+- MinerU 官方解析每日按页数计优先级；解析包（ZIP + 校验清单）持久化在 `.rag/mineru/archives/`，百炼 OCR 结果按图像哈希缓存在 `.rag/mineru/ocr/`，重复运行不产生新请求。
+
+## 检索与引用
+
+- 先按公司、报告年、启停状态过滤，再混合召回：中文双字词 BM25（GIN 辅助）+ pgvector 1024 维 `qwen3.7-text-embedding` 精确余弦，两路各取前 60 项 RRF 融合；默认关闭重排（`--rerank` 开启，对至多 20 个候选调用 `qwen3-rerank`）。
+- 生成用 `qwen-flash`，仅输出能通过逐字引文校验的结论；每条引用定位到报告名、公司、年度和 PDF 物理页，Web 内点击即预览原页。
+- 检索语义详见 [RAG.md](RAG.md)。
+
+## 两种切片与配对评测
+
+- **A 结构切片**（`mineru` 索引）：MinerU 官方解析包重建标题路径、段落与表格；仅补识别缺文字的图表页。
+- **B 父子分块**（`family` 索引）：同章节内沿原页合并父块（目标 1,600 字），子块（≤420 字、句边界重叠 60 字）参与排序，命中后回溯父块上下文，引用仍按物理页独立编号。
+- 两臂共用同一批原件与问题、同一冻结协议（[src/rag/protocol.json](src/rag/protocol.json)，SHA-256 固定），检索、上下文预算、生成提示完全一致；已投用的 PDF 文本基线不参与混查。
+- 实验逐题结果保存于 `ESG_HOME/results/experiments/<实验名>/`；`--rescore` 可在不重跑检索与生成的前提下按保存的原始输出离线重算指标。
+
+## 评测
+
+- **开发评测集**（[data/rag_eval.jsonl](data/rag_eval.jsonl)）：50 题单公司/跨年/跨公司，每题预先标注可回答的物理页与定位短语，`jobs verify` 重新打开 PDF 逐条核对。基线 BM25 + Qwen3.7 的 Recall@5/10 = 1.00/1.00、MRR 0.92（2026-12-21 实测，命令见 [RAG.md](RAG.md)）。
+- **独立盲测集**：由独立标注会话拟写并封版（READY + SHA256SUMS 双重校验），评测端只把 `question` 交给被测系统，按 `id` 离线关联两组结果；证据不足题单独核查拒答，不计入召回分母。本轮 100 题（90 可答 + 10 证据不足），覆盖叙述、表格、跨页、跨年、跨公司、改述与证据不足七类。
+- 无 Langfuse 凭据时以上评测全部可本地完成；同步是可选项。
+
+## 文档地图
+
+| 文档 | 内容 |
+|---|---|
+| [RAG.md](RAG.md) | 部署、导入、两种切片、评测与指标、备份恢复、运维与故障排查的完整操作手册 |
+| [docs/LANGFUSE.md](docs/LANGFUSE.md) | 复用或自托管 Langfuse、创建项目密钥、同步与回读验证、401/连接失败排查 |
+| [docs/CRAWLER.md](docs/CRAWLER.md) | 公告检索与 PDF 采集工具（独立使用，非问答必需） |
 
 ## 已知限制
 
-- `searchkey` 是分词匹配，宽词（如"责任报告"）会混入保荐工作报告等噪音；本脚本限定 6 个报告名关键词并用标题正则剔除治理文件（制度/细则/委员会公告等）。
-- 少量命名变体未覆盖，约 1-3% 漏检（如金融业「环境信息披露报告」）。
-- 扫描件判定是启发式，精确比例需下载后用解析器确认。
-- 巨潮无官方开放 API，属公开页面的礼貌抓取；服务端行为可能随时间变化。
-
-## 使用须知
-
-- 默认限速约 1 req/s，请勿调高频率对网站施压。
-- 本项目仅供学习与研究。
-- 报告版权归各披露公司及巨潮资讯网所有，使用下载数据时请遵守相关网站条款与法律法规。
+- A 结构索引 80 份共 15,985 块，覆盖 5,555/5,577 页，22 页未成块；宝钢股份 2025 第 56 页图文混合可能漏少量正文，潍柴动力 2022 第 39 页相邻图题与正文关联有误——数字单位识别正确，仍应打开原页核对。
+- 解析、切片、检索均可能出错：引用页正确不等于结论正确，重要信息请核对 PDF 原页。
+- 本项目面向受信任的单机研究环境；多用户上线前需自行补齐 HTTPS、身份认证、限流与审计（见 [RAG.md](RAG.md) 运维章节）。
+- 巨潮无官方开放 API，采集属礼貌抓取，服务端行为可能变化。
 
 ## License
 
-代码以 MIT 协议开源（见 [LICENSE](LICENSE)）；通过本工具下载的报告 PDF 版权归各披露公司与巨潮资讯网，不在 MIT 覆盖范围内。
+代码以 [MIT](LICENSE) 协议开源；通过本项目下载的报告 PDF 版权归各披露公司与巨潮资讯网所有，不在 MIT 覆盖范围内，请遵守相关网站条款与法律法规。

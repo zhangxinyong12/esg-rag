@@ -60,9 +60,15 @@ class FamilyTests(unittest.TestCase):
                 dict(code="000157", year=2022, page=16, anchors=[], visual_anchors=["图3"])])])
         gold = units(blind_case)
         self.assertEqual(len(gold), 1)
+        # 单组等效页仍是单页题：任一备选页满足即算该组命中。
         self.assertEqual(group(gold), "单页")
+        # 两处必答事实（不同报告年）才是真正的跨页题。
+        cross = gold + [[("000157-2024-41", "试点项目")]]
+        self.assertEqual(group(cross), "跨年度")
+        same_year_cross = [[("000157-2022-15", "甲")], [("000157-2022-40", "乙")]]
+        self.assertEqual(group(same_year_cross), "跨页")
         # 组内任一备选页命中即算该组满足；锚点含图片文字。
-        hits = [Chunk("000157", "中联重科", 2022, 16, "环境", "见图3说明")]
+        hits = [Chunk("000157", "中联重科", 2022, 16, "环境", "其他图片内容")]
         scores = score(hits, [], gold)
         self.assertEqual(scores["mrr"], 0)  # 首选块不含锚点，仅页级命中
         self.assertEqual(scores["page_recall@5"], 1)

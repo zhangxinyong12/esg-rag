@@ -12,9 +12,10 @@ from statistics import mean, median
 
 from . import bailian
 from .corpus import CACHE, reports
+from .database import connect
 from .evaluate import LABELS
 from .family import PROTOCOL
-from .index import compact, digest, normalize
+from .index import Chunk, compact, digest, normalize
 from .search import Search, context, grounded, scope
 
 FROZEN = "b8456210f4ac81a4696da1aabefc155526dc4c9855317605877146b4c23228c9"
@@ -78,7 +79,8 @@ def group(gold):
         return "跨公司"
     if len(set(years)) > 1:
         return "跨年度"
-    return "跨页" if len(set(keys)) > 1 else "单页"
+    # 组内等效备选页不改变所需事实数：单组即单页题，多组必答事实才算跨页。
+    return "跨页" if len(gold) > 1 else "单页"
 
 
 def contains(c, key, phrase):
@@ -230,8 +232,10 @@ def experiment(blind=False, generate=False, offline=False, production=False):
                     answer = row["answer"]
                     if gold:
                         scores["answered"] = int(bool(answer))
+                        cited = {fact["page"] for fact in answer}
+                        # 按独立证据组计分：组内任一等效页命中即满足，备选页不进分母。
                         scores["citation_page_recall"] = mean(
-                            k in {fact["page"] for fact in answer} for k, _ in flat)
+                            any(key in cited for key, _ in g) for g in gold)
                     else:
                         scores["refused"] = int(not answer)
                 row.update(id=qid, question_sha256=digest(query), arm=arm, type=kind, units=len(gold),
@@ -252,16 +256,129 @@ def experiment(blind=False, generate=False, offline=False, production=False):
         print("实验", name)
 
 
+def rebuild(db, schema, refs):
+    """按存储顺序、父 ID、物理页和文本摘要重建候选；哈希不符即拒绝，防止口径漂移。
+
+    family 的 context 引用的是父段落展开文本，存于 parents.passages，
+    与子块 chunks 的文本哈希不同，必须分别按各自来源校验。
+    """
+    parent = "c.parent_id" if schema == "family" else "NULL"
+    by_page = defaultdict(list)
+    rows = db.execute(f"""SELECT r.code,r.name,r.year,c.page,c.section,c.body,{parent}
+        FROM {schema}.chunks c JOIN {schema}.reports r ON r.id=c.report_id WHERE r.enabled
+        AND r.code=ANY(%s)""", (sorted({r["page"].split("-")[0] for r in refs}),)).fetchall()
+    for code, name, year, page, section, body, pid in rows:
+        by_page[f"{code}-{year}-{page}"].append(Chunk(code, name, year, page, section, body, pid))
+    if schema == "family":
+        ids = sorted({r["parent"] for r in refs if r.get("parent") is not None})
+        if ids:
+            for pid, code, name, year, passages in db.execute(
+                    f"""SELECT p.id,r.code,r.name,r.year,p.passages FROM {schema}.parents p
+                    JOIN {schema}.reports r ON r.id=p.report_id WHERE p.id=ANY(%s)""",
+                    (ids,)).fetchall():
+                for page, text in passages:
+                    by_page[f"{code}-{year}-{page}"].append(
+                        Chunk(code, name, year, page, "", text, pid))
+    out = []
+    for ref in refs:
+        found = next((c for c in by_page.get(ref["page"], [])
+                      if digest(c.text) == ref["text_sha256"]
+                      and (ref.get("parent") is None or c.parent == ref["parent"])), None)
+        if found is None:
+            raise ValueError(f"候选与当前语料不一致 {ref['page']}，请勿跨版本重算")
+        out.append(found)
+    return out
+
+
+def rescore(name, full=False):
+    """从已保存的逐题输出离线重算：不重新检索、不调用模型、不补跑生成。
+
+    默认只按逐题 id、已存回答和证据组重算生成类指标（引用召回按组计分），
+    保留原有检索分、计费、时延等全部原始记录；--full 另需按父 ID、物理页与
+    哈希重建候选后重算检索指标。结果写入 <实验名>-rescore 新版本目录，
+    原目录不被覆盖。
+    """
+    if not re.fullmatch(r"(?:baseline|blind|dev)-[0-9a-f]{10}-[0-9a-f]{10}-[0-9a-f]{8}(?:-qa)?",
+                        name):
+        raise ValueError("实验名格式错误")
+    root = (CACHE / "experiments").resolve()
+    folder = (root / name).resolve()
+    if not folder.is_relative_to(root):
+        raise ValueError("非法实验目录")
+    run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    stage = name.split("-")[0]
+    blind = stage == "blind"
+    if run["protocol_sha256"] != FROZEN or run["name"] != name:
+        raise ValueError("实验标识或版本错误")
+    if bool(run.get("blind")) != blind or run.get("generated", False) != name.endswith("-qa"):
+        raise ValueError("实验类型与名称不一致")
+    data = dataset(blind)
+    items = {digest(json.loads(line)["question"]): json.loads(line)
+             for line in data.decode("utf-8-sig").splitlines() if line.strip()}
+    arms = run.get("arms") or [k for k in ("baseline", "A", "B") if k in run.get("summary", {})]
+    if not arms:
+        raise ValueError("run.json 缺少分组信息")
+    schemas = {"baseline": "rag"} if stage == "baseline" else \
+        {arm: PROTOCOL["variants"][arm]["schema"] for arm in arms}
+    dest = root / (name + "-rescore")
+    dest.mkdir(parents=True, exist_ok=False)
+    with ExitStack() as stack:
+        databases = {schema: stack.enter_context(closing(connect(index=schema)))
+                     for schema in (set(schemas.values()) if full else ())}
+        for arm in arms:
+            rows = [json.loads(line)
+                    for line in (folder / f"{arm}.jsonl").read_text(encoding="utf-8").splitlines()]
+            for row in rows:
+                if row["arm"] != arm:
+                    raise ValueError("无效实验行")
+                item = items.get(row["question_sha256"])
+                if item is None:
+                    raise ValueError("逐题记录与题集不匹配 " + row.get("id", "?"))
+                gold = units(item)
+                if full:
+                    db = databases[schemas[arm]]
+                    hits = rebuild(db, schemas[arm], row["ranked"])
+                    expanded = rebuild(db, schemas[arm], row["context"])
+                    row["scores"] = score(hits, expanded, gold)
+                # 生成类指标只依赖已存回答与证据组，始终按组口径重算。
+                if run.get("generated"):
+                    scores = row["scores"]
+                    answer = row["answer"] or []
+                    if gold:
+                        scores["answered"] = int(bool(row["answer"]))
+                        cited = {fact["page"] for fact in answer}
+                        scores["citation_page_recall"] = mean(
+                            any(key in cited for key, _ in g) for g in gold)
+                    else:
+                        scores["refused"] = int(not answer)
+            (dest / f"{arm}.jsonl").write_text(
+                "".join(json.dumps(r, ensure_ascii=False)+"\n" for r in rows), encoding="utf-8")
+            run["summary"][arm] = summary = summarize(rows)
+            print(arm, "重算", len(rows), "题")
+            print(summary.get("总体"))
+    run["rescore"] = {"from": name, "mode": "full" if full else "citation",
+                      "note": "检索与生成未重跑；计时与费用沿用原记录"}
+    (dest / "run.json").write_text(json.dumps(run, indent=2, ensure_ascii=False), encoding="utf-8")
+    print("重算完成", dest.name)
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("--blind", action="store_true")
     cli.add_argument("--generate", action="store_true")
     cli.add_argument("--offline", action="store_true")
     cli.add_argument("--baseline", action="store_true", help="单独记录已经上线的 PDF 文本回归")
+    cli.add_argument("--rescore", help="从已保存的逐题输出离线重算指标")
+    cli.add_argument("--full", action="store_true",
+                     help="配合 --rescore：按哈希重建候选并重算全部检索指标")
     args = cli.parse_args()
-    if args.baseline and (args.blind or args.generate):
-        cli.error("--baseline 仅限独立开发检索回归")
+    if args.full and not args.rescore or args.rescore and (args.blind or args.generate
+                                                           or args.offline or args.baseline):
+        cli.error("--rescore 可单独使用，或仅搭配 --full")
     try:
-        experiment(args.blind, args.generate, args.offline, args.baseline)
-    except (RuntimeError, ValueError, OSError) as exc:
+        if args.rescore:
+            rescore(args.rescore, args.full)
+        else:
+            experiment(args.blind, args.generate, args.offline, args.baseline)
+    except (RuntimeError, ValueError, OSError, KeyError) as exc:
         raise SystemExit(str(exc))

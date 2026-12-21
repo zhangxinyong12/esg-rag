@@ -94,11 +94,15 @@ docker compose run --rm --no-deps -e ESG_INDEX=family jobs ask "贵州茅台2025
 
 开发阶段 A、B 可同时用 `build --ready-only` 导入同一就绪子集。实验检查公告、原件与解析包摘要、版本和启用状态。问题与用户明确提供的筛选条件是检索输入，证据定位语只在输出后评分。开发回归仅用 `data/rag_eval.jsonl`。缺件题标记为排除，不折算为正确拒答。完整语料验收前禁止独立盲测。
 
-独立问答集仅从 `.rag/bench-blind-v1/` 只读挂载。封版后检查 `READY` 与校验清单，成功后方可解析输入并运行 `docker compose run --rm --no-deps benchmark --generate`。缺少授权或封版条件时不执行。实验记录位于 `.rag/stack/results/experiments/<实验名>/`。`run.json` 保存协议、语料、题集摘要及分组汇总，`A.jsonl` 与 `B.jsonl` 逐题存放候选、父块 ID、正文摘要、引用与评分。`--offline` 禁止联网请求百炼，仅复用已存问题向量；`--generate --offline` 还要求所有生成缓存完备。
+独立问答集仅从 `.rag/bench-blind-v1/` 只读挂载。使用前先核对 `READY` 中的 `sha256sums_sha256` 与 `SHA256SUMS` 文件哈希一致，再按清单逐文件校验，成功后代码才解析输入并运行 `docker compose run --rm --no-deps benchmark --generate`。缺少封印或校验不符时不执行。题目文件每组证据含多个等效备选页：组间全部满足、组内任一页即可，锚点同时核对文本与图中文字。实验记录位于 `.rag/stack/results/experiments/<实验名>/`。`run.json` 保存协议、语料、题集摘要及分组汇总，`A.jsonl` 与 `B.jsonl` 逐题存放候选、父块 ID、正文摘要、引用与评分。`--offline` 禁止联网请求百炼，仅复用已存问题向量；`--generate --offline` 还要求所有生成缓存完备。
 
-- 页级命中只检查报告和物理页。严格命中还要求召回片段包含该页标注短语。扩展证据覆盖以实际进入提示的文本重新计算。多证据齐全率要求同题所有证据单元都出现。
-- 引用页正确、短语匹配和回答语义正确是不同指标。模型概括还需逐点审核，检查时间、主体、指标与因果关系。缺乏独立标准答案时不报告回答准确率。
-- 本机 Langfuse 4.91.0 的可选同步仅连接 `host.docker.internal:3001`。在根目录环境文件填写本项目专用 `ESG_LANGFUSE_PUBLIC_KEY` 和 `ESG_LANGFUSE_SECRET_KEY` 后运行 `docker compose run --rm --no-deps sync <实验名>`。使用独立题集名、A/B 运行名和稳定追踪标识，仅传摘要、分块策略、版本及数字指标，不发送原 PDF、问题或回答。无专用授权时同步在发起请求前退出，继续使用本地结果。
+- 指标按口径区分：检索 Recall@K、MRR 与页级命中只反映证据定位；回答引用覆盖（`answered`、`citation_page_recall`）与拒答核查（`refused`）反映生成行为。引用召回按独立证据组计分，组内任一等效页命中即满足，备选页不进分母。缺乏独立标准答案时不宣称回答准确率，模型概括需逐点人工复核时间、主体、指标与因果。
+- 已保存的原始输出可离线重算：`docker compose run --rm --no-deps --entrypoint python jobs -m src.rag.experiment --rescore <实验名>` 只按逐题 ID、已存回答与证据组重算生成类指标，保留原检索分、时延与费用；加 `--full` 按父 ID、物理页与哈希重建候选后重算全部检索指标。结果写入 `<实验名>-rescore` 新目录，原目录不变。重算不访问模型、不产生费用。
+- 本轮独立盲测校正汇总（100 题：90 可答 + 10 证据不足；评分代码区分检索、引用覆盖与拒答，不含答案准确率声明）：A、B 两臂均回答 87/90；引用证据组召回率均为 87.78%；完整引用组 A 72/90、B 71/90；证据不足题正确拒答 A 9/10、B 10/10；离线重放逐题一致。观察到的错误类型为匿名归纳，例如引用了正确原页却把多个项目的合计数归于单个项目、跨年题混用当年值与累计值。原始题目、答案与逐题记录不随开源仓库发布。
+- 独立盲测的解析局限需随结果一并阅读：A 结构索引 80 份共 15,985 块，覆盖 5,555/5,577 页，22 页未成块；宝钢股份 2025 第 56 页图文混合可能漏少量正文；潍柴动力 2022 第 39 页相邻图题与正文关联有误——数字与单位识别正确，涉及结论仍应打开原页核对。冻结语料、切片与配置不再变动，不针对盲题调整检索。
+- 生产检索回归单独记录：`docker compose run --rm --no-deps -T --entrypoint python jobs -m src.rag.experiment --baseline --offline` 复用缓存向量评估已上线的 PDF 文本基线，不与 A/B 混查。
+- 小样本部署评测加 `--available-only`：`docker compose run --rm --no-deps jobs eval --cached-only --available-only --models qwen3.7-text-embedding` 只统计证据页已入库的题目，并在输出中注明实际口径。
+- 本机 Langfuse 4.91.0 的可选同步仅连接本机回环映射（容器内默认 `host.docker.internal:3001`）。在根目录环境文件填写本项目专用 `LANGFUSE_PUBLIC_KEY` 和 `LANGFUSE_SECRET_KEY` 后运行 `docker compose run --rm --no-deps sync <实验名>`；校正版本用 `sync <实验名>-rescore`，身份与原名一致，分数按相同 ID 覆盖为校正值。同步主写入走 OTLP 接口，写入后按 traceId 回读确认，重跑跳过已确认的 span 并补齐缺失分数；输出区分新增发送、跳过与回读确认数。仅传不可逆摘要、分块策略、版本及数字指标，不发送原 PDF、问题或回答。无专用授权时同步在发起请求前退出，继续使用本地结果。部署与 401 排查见 [docs/LANGFUSE.md](docs/LANGFUSE.md)。
 
 ## 页级回归
 
