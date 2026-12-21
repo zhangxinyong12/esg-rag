@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!requirements-rag.lock
+!src/
+!src/**/*.py
+!src/rag/protocol.json
+!tests/
+!tests/*.py
+!migrations/
+!migrations/*.sql
+**/__pycache__/**
+**/*.pyc

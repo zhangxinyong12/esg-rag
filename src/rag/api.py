@@ -1,0 +1,219 @@
+"""内网 RAG 服务。文件、数据库凭据和百炼密钥只在服务端处理。"""
+import hashlib
+import io
+import logging
+import threading
+from contextlib import closing, contextmanager
+
+import pypdfium2 as pdf
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import admin, bailian
+from .corpus import source_path
+from .database import connect, INDEX
+from .index import digest
+from .search import EMPTY, Search, grounded, scope
+
+app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+pdf_lock = threading.Lock()  # PDFium 的同进程调用需要串行。
+slots = threading.BoundedSemaphore(4)
+logger = logging.getLogger("uvicorn.error")
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(request, exc):
+    return JSONResponse({"detail": "请检查输入内容和筛选条件。"}, status_code=422)
+
+
+@app.middleware("http")
+async def boundary(request, call_next):
+    try:
+        result = await call_next(request)
+    except Exception as exc:
+        logger.error("request failed method=%s error=%s", request.method, type(exc).__name__)
+        return JSONResponse({"detail": "服务暂不可用，请检查数据库和应用状态。"}, status_code=503)
+    result.headers["Cache-Control"] = "private, no-store"
+    result.headers["X-Content-Type-Options"] = "nosniff"
+    return result
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+
+class Question(Input):
+    question: str = Field(min_length=1, max_length=500)
+    companies: list[str] = Field(default_factory=list, max_length=20)
+    years: list[int] = Field(default_factory=list, max_length=4)
+    rerank: bool = False
+
+
+class Login(Input):
+    code: str = Field(min_length=1, max_length=128)
+
+
+class Change(Input):
+    enabled: bool
+
+
+def authorized(request: Request):
+    with connect() as db:
+        if not admin.valid(db, request.cookies.get(admin.COOKIE)):
+            raise HTTPException(401, "管理员会话无效或已过期。")
+        yield db
+
+
+@app.get("/health")
+def health():
+    with connect() as db:
+        db.execute("SELECT id FROM reports LIMIT 1")
+        if INDEX in ("mineru", "family"):
+            ready = db.execute("""SELECT (SELECT count(*) FROM reports)=80 AND
+              NOT EXISTS(SELECT 1 FROM chunks c WHERE NOT EXISTS
+                (SELECT 1 FROM rag.embeddings e WHERE e.model=%s AND e.fingerprint=c.fingerprint))""",
+                (bailian.DEFAULT,)).fetchone()[0]
+            if not ready:
+                raise HTTPException(503, "新版报告或向量尚未齐备。")
+    return {"ok": True}
+
+
+@app.post("/session")
+def login(body: Login, response: Response):
+    with connect() as db:
+        token = admin.exchange(db, body.code)
+    if not token:
+        raise HTTPException(401, "登录码已使用、过期或输入有误。")
+    response.set_cookie(admin.COOKIE, token, max_age=28800, httponly=True, samesite="strict")
+    return {"ok": True}
+
+
+@app.delete("/session")
+def logout(request: Request, response: Response, db=Depends(authorized)):
+    db.execute("DELETE FROM rag.admin_tokens WHERE digest=%s", (digest(request.cookies[admin.COOKIE]),))
+    response.delete_cookie(admin.COOKIE)
+    return {"ok": True}
+
+
+@app.get("/catalog")
+def catalog():
+    with connect() as db:
+        rows = db.execute("""SELECT code,name,array_agg(year ORDER BY year) FROM reports
+                             WHERE enabled GROUP BY code,name ORDER BY code""")
+        return {"companies": [dict(code=c, name=n, years=ys) for c, n, ys in rows]}
+
+
+@contextmanager
+def capacity():
+    if not slots.acquire(blocking=False):
+        raise HTTPException(429, "当前查询较多，请稍后重试。")
+    try:
+        yield
+    finally:
+        slots.release()
+
+
+@app.post("/ask")
+def ask(body: Question):
+    q = body.question
+    try:
+        filters = codes, years = scope(q, body.companies, body.years)
+    except ValueError as exc:
+        return {"facts": [], "message": str(exc)}
+    if len(codes or [None])*len(years or [None]) > 6:
+        raise HTTPException(422, "请缩小范围，每次最多比较 6 个公司与年度组合。")
+    with capacity():
+        search = Search()
+        with closing(search.db):
+            ready = {(c, y) for (c, y), r in search.reports.items() if r["enabled"]
+                     and (not codes or c in codes) and (not years or y in years)}
+            if not ready:
+                return {"facts": [], "message": "所选范围暂无已启用的报告，请调整公司或报告年度。"}
+            try:
+                vector = search.prepare(bailian.DEFAULT, [q])[0]
+                hits = search.rank(q, filters, vector, rerank=body.rerank, k=8)
+                if not hits:
+                    return {"facts": [], "message": EMPTY}
+                facts, missing = grounded(q, hits, search, filters)
+            except bailian.ServiceError as exc:
+                logger.warning("upstream unavailable: %s", exc)
+                raise HTTPException(503, "模型服务或向量索引暂不可用，请联系管理员检查配置。") from None
+            result = []
+            with search.db.transaction():
+                for c, claim, quote in facts:
+                    r = search.reports[c.code, c.year]
+                    search.db.execute("""INSERT INTO citations(report_id,page) VALUES (%s,%s)
+                        ON CONFLICT(report_id,page) DO UPDATE SET cited_at=now()""", (r["id"], c.page))
+                    result.append(dict(id=r["id"], code=c.code, name=c.name, year=c.year,
+                                       title=r["title"], pages=r["pages"], page=c.page,
+                                       section=search.heading(c, quote), claim=claim, quote=quote))
+            return {"facts": result, "message": " ".join(missing) if result else EMPTY}
+
+
+@app.get("/admin")
+def dashboard(db=Depends(authorized)):
+    rows = db.execute("""WITH totals AS (
+        SELECT report_id, count(*) AS blocks, count(DISTINCT page) AS indexed, count(e.model) AS vectors
+        FROM chunks c LEFT JOIN rag.embeddings e ON e.fingerprint=c.fingerprint AND e.model=%s
+        GROUP BY report_id)
+        SELECT r.id,r.code,r.name,r.year,r.title,r.pages,r.enabled,t.blocks,t.indexed,t.vectors,
+        ARRAY(SELECT page FROM citations x WHERE x.report_id=r.id ORDER BY page)
+        FROM reports r LEFT JOIN totals t ON r.id=t.report_id ORDER BY r.year DESC,r.code""",
+        (bailian.DEFAULT,))
+    keys = "id code name year title pages enabled blocks indexed vectors citations".split()
+    reports = [dict(zip(keys, row)) for row in rows]
+    models = dict(db.execute("""SELECT model,count(*) FROM rag.embeddings e WHERE EXISTS (SELECT 1 FROM chunks c WHERE c.fingerprint=e.fingerprint) GROUP BY model"""))
+    return dict(reports=reports, models=models, usage=bailian.usage(db),
+                config=dict(index=INDEX, ocr=bailian.OCR, embedding=bailian.DEFAULT, dim=bailian.DIM, rerank=bailian.RERANK,
+                            chat=bailian.CHAT, engine=db.execute(
+                                "SELECT extversion FROM pg_extension WHERE extname='vector'").fetchone()[0]))
+
+
+@app.patch("/admin/{rid}")
+def update(rid: str, change: Change, db=Depends(authorized)):
+    with db.transaction():
+        table = "rag" if INDEX == "baseline" else "mineru"
+        row = db.execute(f"UPDATE {table}.reports SET enabled=%s WHERE id=%s RETURNING enabled",
+                         (change.enabled, rid)).fetchone()
+        if not row:
+            raise HTTPException(404, "没有这份报告。")
+        # 报告状态跟随公告 ID，即使在切换索引后也不能悄悄重新启用。
+        other = "rag" if table == "mineru" else "mineru"
+        db.execute(f"UPDATE {other}.reports SET enabled=%s WHERE id=%s", (change.enabled, rid))
+    return {"enabled": row[0]}
+
+
+def original(request, rid, page):
+    with connect() as db:
+        row = db.execute("SELECT path,sha256,pages,enabled FROM reports WHERE id=%s", (rid,)).fetchone()
+        if (not row or not 1 <= page <= row[2]
+                or not (row[3] or admin.valid(db, request.cookies.get(admin.COOKIE)))):
+            raise HTTPException(404, "未找到报告或页码。")
+    try:
+        path = source_path({"path": row[0]})
+        with path.open("rb") as file:
+            if hashlib.file_digest(file, "sha256").hexdigest() != row[1]:
+                raise HTTPException(409, "PDF 与入库版本不一致，已停止预览。")
+        return path
+    except (ValueError, OSError):
+        raise HTTPException(404, "报告原件不可用。") from None
+
+
+@app.get("/reports/{rid}/pdf")
+def full_pdf(request: Request, rid: str):
+    return FileResponse(original(request, rid, 1), media_type="application/pdf",
+                        headers={"Content-Disposition": "inline"})
+
+
+@app.get("/reports/{rid}/pages/{page}")
+def preview(request: Request, rid: str, page: int):
+    path = original(request, rid, page)
+    with pdf_lock, pdf.PdfDocument(path) as doc:
+        p = doc[page-1]
+        bitmap = p.render(scale=2300/max(p.get_size()))
+        data = io.BytesIO()
+        bitmap.to_pil().convert("RGB").save(data, "JPEG", quality=91)
+        bitmap.close()
+    return Response(data.getvalue(), media_type="image/jpeg")

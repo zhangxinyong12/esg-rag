@@ -1,0 +1,5 @@
+# list / download 子命令仅需 requests
+requests>=2.28
+
+# cons 子命令解析中证指数官网的 .xls 成分文件时需要
+xlrd>=2.0

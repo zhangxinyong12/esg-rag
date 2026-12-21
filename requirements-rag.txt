@@ -1,0 +1,9 @@
+-r requirements.txt
+pypdfium2==5.15.2
+numpy>=1.26,<3
+python-dotenv>=1.0,<2
+fastapi>=0.115,<1
+uvicorn>=0.34,<1
+psycopg[binary]>=3.2,<4
+pillow>=11,<14
+tiktoken==0.12.0

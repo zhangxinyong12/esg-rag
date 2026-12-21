@@ -1,0 +1,1210 @@
+{
+ "index_code": "000300",
+ "index_name": "沪深300",
+ "trade_date": "20261218",
+ "constituent_count": 300,
+ "source_url": "https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/file/autofile/cons/000300cons.xls",
+ "fetched_at": "2026-12-21T08:03:59+00:00",
+ "constituents": [
+  {
+   "sec_code": "000001",
+   "sec_name": "平安银行"
+  },
+  {
+   "sec_code": "000063",
+   "sec_name": "中兴通讯"
+  },
+  {
+   "sec_code": "000100",
+   "sec_name": "TCL科技"
+  },
+  {
+   "sec_code": "000157",
+   "sec_name": "中联重科"
+  },
+  {
+   "sec_code": "000166",
+   "sec_name": "申万宏源"
+  },
+  {
+   "sec_code": "000301",
+   "sec_name": "东方盛虹"
+  },
+  {
+   "sec_code": "000333",
+   "sec_name": "美的集团"
+  },
+  {
+   "sec_code": "000338",
+   "sec_name": "潍柴动力"
+  },
+  {
+   "sec_code": "000408",
+   "sec_name": "藏格矿业"
+  },
+  {
+   "sec_code": "000425",
+   "sec_name": "徐工机械"
+  },
+  {
+   "sec_code": "000538",
+   "sec_name": "云南白药"
+  },
+  {
+   "sec_code": "000568",
+   "sec_name": "泸州老窖"
+  },
+  {
+   "sec_code": "000617",
+   "sec_name": "中油资本"
+  },
+  {
+   "sec_code": "000625",
+   "sec_name": "长安汽车"
+  },
+  {
+   "sec_code": "000630",
+   "sec_name": "铜陵有色"
+  },
+  {
+   "sec_code": "000651",
+   "sec_name": "格力电器"
+  },
+  {
+   "sec_code": "000657",
+   "sec_name": "中钨高新"
+  },
+  {
+   "sec_code": "000708",
+   "sec_name": "中信特钢"
+  },
+  {
+   "sec_code": "000725",
+   "sec_name": "京东方A"
+  },
+  {
+   "sec_code": "000768",
+   "sec_name": "中航西飞"
+  },
+  {
+   "sec_code": "000776",
+   "sec_name": "广发证券"
+  },
+  {
+   "sec_code": "000792",
+   "sec_name": "盐湖股份"
+  },
+  {
+   "sec_code": "000807",
+   "sec_name": "云铝股份"
+  },
+  {
+   "sec_code": "000858",
+   "sec_name": "五 粮 液"
+  },
+  {
+   "sec_code": "000895",
+   "sec_name": "双汇发展"
+  },
+  {
+   "sec_code": "000938",
+   "sec_name": "紫光股份"
+  },
+  {
+   "sec_code": "000958",
+   "sec_name": "电投产融"
+  },
+  {
+   "sec_code": "000963",
+   "sec_name": "华东医药"
+  },
+  {
+   "sec_code": "000975",
+   "sec_name": "山金国际"
+  },
+  {
+   "sec_code": "000977",
+   "sec_name": "浪潮信息"
+  },
+  {
+   "sec_code": "000988",
+   "sec_name": "华工科技"
+  },
+  {
+   "sec_code": "001248",
+   "sec_name": "华润新能源"
+  },
+  {
+   "sec_code": "001280",
+   "sec_name": "中国铀业"
+  },
+  {
+   "sec_code": "001309",
+   "sec_name": "德明利"
+  },
+  {
+   "sec_code": "001399",
+   "sec_name": "惠科股份"
+  },
+  {
+   "sec_code": "001965",
+   "sec_name": "招商公路"
+  },
+  {
+   "sec_code": "001979",
+   "sec_name": "招商蛇口"
+  },
+  {
+   "sec_code": "002001",
+   "sec_name": "新和成"
+  },
+  {
+   "sec_code": "002008",
+   "sec_name": "大族激光"
+  },
+  {
+   "sec_code": "002027",
+   "sec_name": "分众传媒"
+  },
+  {
+   "sec_code": "002028",
+   "sec_name": "思源电气"
+  },
+  {
+   "sec_code": "002049",
+   "sec_name": "紫光国微"
+  },
+  {
+   "sec_code": "002050",
+   "sec_name": "三花智控"
+  },
+  {
+   "sec_code": "002074",
+   "sec_name": "国轩高科"
+  },
+  {
+   "sec_code": "002080",
+   "sec_name": "中材科技"
+  },
+  {
+   "sec_code": "002128",
+   "sec_name": "电投能源"
+  },
+  {
+   "sec_code": "002142",
+   "sec_name": "宁波银行"
+  },
+  {
+   "sec_code": "002156",
+   "sec_name": "通富微电"
+  },
+  {
+   "sec_code": "002179",
+   "sec_name": "中航光电"
+  },
+  {
+   "sec_code": "002202",
+   "sec_name": "金风科技"
+  },
+  {
+   "sec_code": "002230",
+   "sec_name": "科大讯飞"
+  },
+  {
+   "sec_code": "002236",
+   "sec_name": "大华股份"
+  },
+  {
+   "sec_code": "002241",
+   "sec_name": "歌尔股份"
+  },
+  {
+   "sec_code": "002281",
+   "sec_name": "光迅科技"
+  },
+  {
+   "sec_code": "002294",
+   "sec_name": "信立泰"
+  },
+  {
+   "sec_code": "002304",
+   "sec_name": "洋河股份"
+  },
+  {
+   "sec_code": "002311",
+   "sec_name": "海大集团"
+  },
+  {
+   "sec_code": "002352",
+   "sec_name": "顺丰控股"
+  },
+  {
+   "sec_code": "002353",
+   "sec_name": "杰瑞股份"
+  },
+  {
+   "sec_code": "002371",
+   "sec_name": "北方华创"
+  },
+  {
+   "sec_code": "002379",
+   "sec_name": "宏桥控股"
+  },
+  {
+   "sec_code": "002384",
+   "sec_name": "东山精密"
+  },
+  {
+   "sec_code": "002415",
+   "sec_name": "海康威视"
+  },
+  {
+   "sec_code": "002422",
+   "sec_name": "科伦药业"
+  },
+  {
+   "sec_code": "002460",
+   "sec_name": "赣锋锂业"
+  },
+  {
+   "sec_code": "002463",
+   "sec_name": "沪电股份"
+  },
+  {
+   "sec_code": "002466",
+   "sec_name": "天齐锂业"
+  },
+  {
+   "sec_code": "002475",
+   "sec_name": "立讯精密"
+  },
+  {
+   "sec_code": "002493",
+   "sec_name": "荣盛石化"
+  },
+  {
+   "sec_code": "002532",
+   "sec_name": "天山铝业"
+  },
+  {
+   "sec_code": "002558",
+   "sec_name": "巨人网络"
+  },
+  {
+   "sec_code": "002594",
+   "sec_name": "比亚迪"
+  },
+  {
+   "sec_code": "002600",
+   "sec_name": "领益智造"
+  },
+  {
+   "sec_code": "002602",
+   "sec_name": "世纪华通"
+  },
+  {
+   "sec_code": "002625",
+   "sec_name": "光启技术"
+  },
+  {
+   "sec_code": "002648",
+   "sec_name": "卫星化学"
+  },
+  {
+   "sec_code": "002709",
+   "sec_name": "天赐材料"
+  },
+  {
+   "sec_code": "002714",
+   "sec_name": "牧原股份"
+  },
+  {
+   "sec_code": "002736",
+   "sec_name": "国信证券"
+  },
+  {
+   "sec_code": "002837",
+   "sec_name": "英维克"
+  },
+  {
+   "sec_code": "002916",
+   "sec_name": "深南电路"
+  },
+  {
+   "sec_code": "002920",
+   "sec_name": "德赛西威"
+  },
+  {
+   "sec_code": "002938",
+   "sec_name": "鹏鼎控股"
+  },
+  {
+   "sec_code": "003816",
+   "sec_name": "中国广核"
+  },
+  {
+   "sec_code": "300014",
+   "sec_name": "亿纬锂能"
+  },
+  {
+   "sec_code": "300015",
+   "sec_name": "爱尔眼科"
+  },
+  {
+   "sec_code": "300033",
+   "sec_name": "同花顺"
+  },
+  {
+   "sec_code": "300059",
+   "sec_name": "东方财富"
+  },
+  {
+   "sec_code": "300124",
+   "sec_name": "汇川技术"
+  },
+  {
+   "sec_code": "300274",
+   "sec_name": "阳光电源"
+  },
+  {
+   "sec_code": "300308",
+   "sec_name": "中际旭创"
+  },
+  {
+   "sec_code": "300316",
+   "sec_name": "晶盛机电"
+  },
+  {
+   "sec_code": "300394",
+   "sec_name": "天孚通信"
+  },
+  {
+   "sec_code": "300408",
+   "sec_name": "三环集团"
+  },
+  {
+   "sec_code": "300418",
+   "sec_name": "昆仑万维"
+  },
+  {
+   "sec_code": "300433",
+   "sec_name": "蓝思科技"
+  },
+  {
+   "sec_code": "300442",
+   "sec_name": "润泽科技"
+  },
+  {
+   "sec_code": "300450",
+   "sec_name": "先导智能"
+  },
+  {
+   "sec_code": "300476",
+   "sec_name": "胜宏科技"
+  },
+  {
+   "sec_code": "300498",
+   "sec_name": "温氏股份"
+  },
+  {
+   "sec_code": "300502",
+   "sec_name": "新易盛"
+  },
+  {
+   "sec_code": "300604",
+   "sec_name": "长川科技"
+  },
+  {
+   "sec_code": "300661",
+   "sec_name": "圣邦股份"
+  },
+  {
+   "sec_code": "300750",
+   "sec_name": "宁德时代"
+  },
+  {
+   "sec_code": "300760",
+   "sec_name": "迈瑞医疗"
+  },
+  {
+   "sec_code": "300803",
+   "sec_name": "指南针"
+  },
+  {
+   "sec_code": "300857",
+   "sec_name": "协创数据"
+  },
+  {
+   "sec_code": "300866",
+   "sec_name": "安克创新"
+  },
+  {
+   "sec_code": "300999",
+   "sec_name": "金龙鱼"
+  },
+  {
+   "sec_code": "301165",
+   "sec_name": "锐捷网络"
+  },
+  {
+   "sec_code": "301200",
+   "sec_name": "大族数控"
+  },
+  {
+   "sec_code": "301269",
+   "sec_name": "华大九天"
+  },
+  {
+   "sec_code": "301308",
+   "sec_name": "江波龙"
+  },
+  {
+   "sec_code": "301377",
+   "sec_name": "鼎泰高科"
+  },
+  {
+   "sec_code": "301526",
+   "sec_name": "国际复材"
+  },
+  {
+   "sec_code": "302132",
+   "sec_name": "中航成飞"
+  },
+  {
+   "sec_code": "600000",
+   "sec_name": "浦发银行"
+  },
+  {
+   "sec_code": "600009",
+   "sec_name": "上海机场"
+  },
+  {
+   "sec_code": "600010",
+   "sec_name": "包钢股份"
+  },
+  {
+   "sec_code": "600011",
+   "sec_name": "华能国际"
+  },
+  {
+   "sec_code": "600015",
+   "sec_name": "华夏银行"
+  },
+  {
+   "sec_code": "600016",
+   "sec_name": "民生银行"
+  },
+  {
+   "sec_code": "600018",
+   "sec_name": "上港集团"
+  },
+  {
+   "sec_code": "600019",
+   "sec_name": "宝钢股份"
+  },
+  {
+   "sec_code": "600023",
+   "sec_name": "浙能电力"
+  },
+  {
+   "sec_code": "600025",
+   "sec_name": "华能水电"
+  },
+  {
+   "sec_code": "600026",
+   "sec_name": "中远海能"
+  },
+  {
+   "sec_code": "600027",
+   "sec_name": "华电国际"
+  },
+  {
+   "sec_code": "600028",
+   "sec_name": "中国石化"
+  },
+  {
+   "sec_code": "600029",
+   "sec_name": "南方航空"
+  },
+  {
+   "sec_code": "600030",
+   "sec_name": "中信证券"
+  },
+  {
+   "sec_code": "600031",
+   "sec_name": "三一重工"
+  },
+  {
+   "sec_code": "600036",
+   "sec_name": "招商银行"
+  },
+  {
+   "sec_code": "600039",
+   "sec_name": "四川路桥"
+  },
+  {
+   "sec_code": "600048",
+   "sec_name": "保利发展"
+  },
+  {
+   "sec_code": "600050",
+   "sec_name": "中国联通"
+  },
+  {
+   "sec_code": "600066",
+   "sec_name": "宇通客车"
+  },
+  {
+   "sec_code": "600089",
+   "sec_name": "特变电工"
+  },
+  {
+   "sec_code": "600104",
+   "sec_name": "上汽集团"
+  },
+  {
+   "sec_code": "600111",
+   "sec_name": "北方稀土"
+  },
+  {
+   "sec_code": "600115",
+   "sec_name": "中国东航"
+  },
+  {
+   "sec_code": "600118",
+   "sec_name": "中国卫星"
+  },
+  {
+   "sec_code": "600150",
+   "sec_name": "中国船舶"
+  },
+  {
+   "sec_code": "600160",
+   "sec_name": "巨化股份"
+  },
+  {
+   "sec_code": "600176",
+   "sec_name": "中国巨石"
+  },
+  {
+   "sec_code": "600183",
+   "sec_name": "生益科技"
+  },
+  {
+   "sec_code": "600188",
+   "sec_name": "兖矿能源"
+  },
+  {
+   "sec_code": "600196",
+   "sec_name": "复星医药"
+  },
+  {
+   "sec_code": "600219",
+   "sec_name": "南山铝业"
+  },
+  {
+   "sec_code": "600221",
+   "sec_name": "海航控股"
+  },
+  {
+   "sec_code": "600233",
+   "sec_name": "圆通速递"
+  },
+  {
+   "sec_code": "600236",
+   "sec_name": "桂冠电力"
+  },
+  {
+   "sec_code": "600276",
+   "sec_name": "恒瑞医药"
+  },
+  {
+   "sec_code": "600309",
+   "sec_name": "万华化学"
+  },
+  {
+   "sec_code": "600346",
+   "sec_name": "恒力石化"
+  },
+  {
+   "sec_code": "600362",
+   "sec_name": "江西铜业"
+  },
+  {
+   "sec_code": "600372",
+   "sec_name": "中航机载"
+  },
+  {
+   "sec_code": "600406",
+   "sec_name": "国电南瑞"
+  },
+  {
+   "sec_code": "600415",
+   "sec_name": "小商品城"
+  },
+  {
+   "sec_code": "600426",
+   "sec_name": "华鲁恒升"
+  },
+  {
+   "sec_code": "600436",
+   "sec_name": "片仔癀"
+  },
+  {
+   "sec_code": "600438",
+   "sec_name": "通威股份"
+  },
+  {
+   "sec_code": "600460",
+   "sec_name": "士兰微"
+  },
+  {
+   "sec_code": "600482",
+   "sec_name": "中国动力"
+  },
+  {
+   "sec_code": "600489",
+   "sec_name": "中金黄金"
+  },
+  {
+   "sec_code": "600519",
+   "sec_name": "贵州茅台"
+  },
+  {
+   "sec_code": "600522",
+   "sec_name": "中天科技"
+  },
+  {
+   "sec_code": "600547",
+   "sec_name": "山东黄金"
+  },
+  {
+   "sec_code": "600549",
+   "sec_name": "厦门钨业"
+  },
+  {
+   "sec_code": "600584",
+   "sec_name": "长电科技"
+  },
+  {
+   "sec_code": "600585",
+   "sec_name": "海螺水泥"
+  },
+  {
+   "sec_code": "600660",
+   "sec_name": "福耀玻璃"
+  },
+  {
+   "sec_code": "600674",
+   "sec_name": "川投能源"
+  },
+  {
+   "sec_code": "600690",
+   "sec_name": "海尔智家"
+  },
+  {
+   "sec_code": "600741",
+   "sec_name": "华域汽车"
+  },
+  {
+   "sec_code": "600760",
+   "sec_name": "中航沈飞"
+  },
+  {
+   "sec_code": "600795",
+   "sec_name": "国电电力"
+  },
+  {
+   "sec_code": "600803",
+   "sec_name": "新奥股份"
+  },
+  {
+   "sec_code": "600809",
+   "sec_name": "山西汾酒"
+  },
+  {
+   "sec_code": "600875",
+   "sec_name": "东方电气"
+  },
+  {
+   "sec_code": "600886",
+   "sec_name": "国投电力"
+  },
+  {
+   "sec_code": "600887",
+   "sec_name": "伊利股份"
+  },
+  {
+   "sec_code": "600893",
+   "sec_name": "航发动力"
+  },
+  {
+   "sec_code": "600900",
+   "sec_name": "长江电力"
+  },
+  {
+   "sec_code": "600905",
+   "sec_name": "三峡能源"
+  },
+  {
+   "sec_code": "600919",
+   "sec_name": "江苏银行"
+  },
+  {
+   "sec_code": "600926",
+   "sec_name": "杭州银行"
+  },
+  {
+   "sec_code": "600930",
+   "sec_name": "华电新能"
+  },
+  {
+   "sec_code": "600938",
+   "sec_name": "中国海油"
+  },
+  {
+   "sec_code": "600941",
+   "sec_name": "中国移动"
+  },
+  {
+   "sec_code": "600958",
+   "sec_name": "东方证券"
+  },
+  {
+   "sec_code": "600989",
+   "sec_name": "宝丰能源"
+  },
+  {
+   "sec_code": "600999",
+   "sec_name": "招商证券"
+  },
+  {
+   "sec_code": "601006",
+   "sec_name": "大秦铁路"
+  },
+  {
+   "sec_code": "601009",
+   "sec_name": "南京银行"
+  },
+  {
+   "sec_code": "601012",
+   "sec_name": "隆基绿能"
+  },
+  {
+   "sec_code": "601018",
+   "sec_name": "宁波港"
+  },
+  {
+   "sec_code": "601066",
+   "sec_name": "中信建投"
+  },
+  {
+   "sec_code": "601077",
+   "sec_name": "渝农商行"
+  },
+  {
+   "sec_code": "601088",
+   "sec_name": "中国神华"
+  },
+  {
+   "sec_code": "601100",
+   "sec_name": "恒立液压"
+  },
+  {
+   "sec_code": "601111",
+   "sec_name": "中国国航"
+  },
+  {
+   "sec_code": "601127",
+   "sec_name": "赛力斯"
+  },
+  {
+   "sec_code": "601138",
+   "sec_name": "工业富联"
+  },
+  {
+   "sec_code": "601166",
+   "sec_name": "兴业银行"
+  },
+  {
+   "sec_code": "601168",
+   "sec_name": "西部矿业"
+  },
+  {
+   "sec_code": "601169",
+   "sec_name": "北京银行"
+  },
+  {
+   "sec_code": "601186",
+   "sec_name": "中国铁建"
+  },
+  {
+   "sec_code": "601211",
+   "sec_name": "国泰海通"
+  },
+  {
+   "sec_code": "601225",
+   "sec_name": "陕西煤业"
+  },
+  {
+   "sec_code": "601229",
+   "sec_name": "上海银行"
+  },
+  {
+   "sec_code": "601238",
+   "sec_name": "广汽集团"
+  },
+  {
+   "sec_code": "601288",
+   "sec_name": "农业银行"
+  },
+  {
+   "sec_code": "601318",
+   "sec_name": "中国平安"
+  },
+  {
+   "sec_code": "601319",
+   "sec_name": "中国人保"
+  },
+  {
+   "sec_code": "601328",
+   "sec_name": "交通银行"
+  },
+  {
+   "sec_code": "601336",
+   "sec_name": "新华保险"
+  },
+  {
+   "sec_code": "601360",
+   "sec_name": "三六零"
+  },
+  {
+   "sec_code": "601377",
+   "sec_name": "兴业证券"
+  },
+  {
+   "sec_code": "601390",
+   "sec_name": "中国中铁"
+  },
+  {
+   "sec_code": "601398",
+   "sec_name": "工商银行"
+  },
+  {
+   "sec_code": "601456",
+   "sec_name": "国联民生"
+  },
+  {
+   "sec_code": "601600",
+   "sec_name": "中国铝业"
+  },
+  {
+   "sec_code": "601601",
+   "sec_name": "中国太保"
+  },
+  {
+   "sec_code": "601618",
+   "sec_name": "中国中冶"
+  },
+  {
+   "sec_code": "601628",
+   "sec_name": "中国人寿"
+  },
+  {
+   "sec_code": "601633",
+   "sec_name": "长城汽车"
+  },
+  {
+   "sec_code": "601658",
+   "sec_name": "邮储银行"
+  },
+  {
+   "sec_code": "601668",
+   "sec_name": "中国建筑"
+  },
+  {
+   "sec_code": "601669",
+   "sec_name": "中国电建"
+  },
+  {
+   "sec_code": "601688",
+   "sec_name": "华泰证券"
+  },
+  {
+   "sec_code": "601689",
+   "sec_name": "拓普集团"
+  },
+  {
+   "sec_code": "601698",
+   "sec_name": "中国卫通"
+  },
+  {
+   "sec_code": "601727",
+   "sec_name": "上海电气"
+  },
+  {
+   "sec_code": "601728",
+   "sec_name": "中国电信"
+  },
+  {
+   "sec_code": "601766",
+   "sec_name": "中国中车"
+  },
+  {
+   "sec_code": "601788",
+   "sec_name": "光大证券"
+  },
+  {
+   "sec_code": "601800",
+   "sec_name": "中国交建"
+  },
+  {
+   "sec_code": "601816",
+   "sec_name": "京沪高铁"
+  },
+  {
+   "sec_code": "601818",
+   "sec_name": "光大银行"
+  },
+  {
+   "sec_code": "601825",
+   "sec_name": "沪农商行"
+  },
+  {
+   "sec_code": "601838",
+   "sec_name": "成都银行"
+  },
+  {
+   "sec_code": "601857",
+   "sec_name": "中国石油"
+  },
+  {
+   "sec_code": "601868",
+   "sec_name": "中国能建"
+  },
+  {
+   "sec_code": "601869",
+   "sec_name": "长飞光纤"
+  },
+  {
+   "sec_code": "601872",
+   "sec_name": "招商轮船"
+  },
+  {
+   "sec_code": "601877",
+   "sec_name": "正泰电器"
+  },
+  {
+   "sec_code": "601881",
+   "sec_name": "中国银河"
+  },
+  {
+   "sec_code": "601888",
+   "sec_name": "中国中免"
+  },
+  {
+   "sec_code": "601898",
+   "sec_name": "中煤能源"
+  },
+  {
+   "sec_code": "601899",
+   "sec_name": "紫金矿业"
+  },
+  {
+   "sec_code": "601901",
+   "sec_name": "方正证券"
+  },
+  {
+   "sec_code": "601916",
+   "sec_name": "浙商银行"
+  },
+  {
+   "sec_code": "601919",
+   "sec_name": "中远海控"
+  },
+  {
+   "sec_code": "601939",
+   "sec_name": "建设银行"
+  },
+  {
+   "sec_code": "601985",
+   "sec_name": "中国核电"
+  },
+  {
+   "sec_code": "601988",
+   "sec_name": "中国银行"
+  },
+  {
+   "sec_code": "601995",
+   "sec_name": "中金公司"
+  },
+  {
+   "sec_code": "601998",
+   "sec_name": "中信银行"
+  },
+  {
+   "sec_code": "603019",
+   "sec_name": "中科曙光"
+  },
+  {
+   "sec_code": "603228",
+   "sec_name": "景旺电子"
+  },
+  {
+   "sec_code": "603256",
+   "sec_name": "宏和科技"
+  },
+  {
+   "sec_code": "603259",
+   "sec_name": "药明康德"
+  },
+  {
+   "sec_code": "603260",
+   "sec_name": "合盛硅业"
+  },
+  {
+   "sec_code": "603268",
+   "sec_name": "恒力重工"
+  },
+  {
+   "sec_code": "603288",
+   "sec_name": "海天味业"
+  },
+  {
+   "sec_code": "603296",
+   "sec_name": "华勤技术"
+  },
+  {
+   "sec_code": "603501",
+   "sec_name": "豪威集团"
+  },
+  {
+   "sec_code": "603799",
+   "sec_name": "华友钴业"
+  },
+  {
+   "sec_code": "603893",
+   "sec_name": "瑞芯微"
+  },
+  {
+   "sec_code": "603986",
+   "sec_name": "兆易创新"
+  },
+  {
+   "sec_code": "603993",
+   "sec_name": "洛阳钼业"
+  },
+  {
+   "sec_code": "605117",
+   "sec_name": "德业股份"
+  },
+  {
+   "sec_code": "605499",
+   "sec_name": "东鹏饮料"
+  },
+  {
+   "sec_code": "688008",
+   "sec_name": "澜起科技"
+  },
+  {
+   "sec_code": "688012",
+   "sec_name": "中微公司"
+  },
+  {
+   "sec_code": "688036",
+   "sec_name": "传音控股"
+  },
+  {
+   "sec_code": "688041",
+   "sec_name": "海光信息"
+  },
+  {
+   "sec_code": "688047",
+   "sec_name": "龙芯中科"
+  },
+  {
+   "sec_code": "688072",
+   "sec_name": "拓荆科技"
+  },
+  {
+   "sec_code": "688082",
+   "sec_name": "盛美上海"
+  },
+  {
+   "sec_code": "688111",
+   "sec_name": "金山办公"
+  },
+  {
+   "sec_code": "688120",
+   "sec_name": "华海清科"
+  },
+  {
+   "sec_code": "688126",
+   "sec_name": "沪硅产业"
+  },
+  {
+   "sec_code": "688183",
+   "sec_name": "生益电子"
+  },
+  {
+   "sec_code": "688223",
+   "sec_name": "晶科能源"
+  },
+  {
+   "sec_code": "688249",
+   "sec_name": "晶合集成"
+  },
+  {
+   "sec_code": "688256",
+   "sec_name": "寒武纪"
+  },
+  {
+   "sec_code": "688271",
+   "sec_name": "联影医疗"
+  },
+  {
+   "sec_code": "688347",
+   "sec_name": "华虹宏力"
+  },
+  {
+   "sec_code": "688361",
+   "sec_name": "中科飞测"
+  },
+  {
+   "sec_code": "688396",
+   "sec_name": "华润微"
+  },
+  {
+   "sec_code": "688498",
+   "sec_name": "源杰科技"
+  },
+  {
+   "sec_code": "688506",
+   "sec_name": "百利天恒"
+  },
+  {
+   "sec_code": "688521",
+   "sec_name": "芯原股份"
+  },
+  {
+   "sec_code": "688525",
+   "sec_name": "佰维存储"
+  },
+  {
+   "sec_code": "688702",
+   "sec_name": "盛科通信"
+  },
+  {
+   "sec_code": "688729",
+   "sec_name": "屹唐股份"
+  },
+  {
+   "sec_code": "688783",
+   "sec_name": "西安奕材"
+  },
+  {
+   "sec_code": "688981",
+   "sec_name": "中芯国际"
+  }
+ ]
+}

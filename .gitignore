@@ -1,0 +1,21 @@
+# 密钥与环境变量，绝不提交
+.env
+.env.*
+!.env.example
+.venv/
+.rag/
+.pytest_cache/
+web/node_modules/
+web/.next/
+web/*.tsbuildinfo
+web/next-env.d.ts
+
+# Python
+__pycache__/
+*.pyc
+
+# 采集的 PDF 原件体积大，不入库（含 .part 下载中间态）；列表/样本元数据 JSON 保留可提交
+data/raw/
+
+# 中证指数官网下载的成分股原始 xls（解析后的白名单 txt/json 可提交）
+*.xls

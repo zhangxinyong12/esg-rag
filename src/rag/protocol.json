@@ -1,0 +1,47 @@
+{
+  "version": "blind-v1",
+  "scope": "fixed-80-pdfs-2022-2025",
+  "variants": {
+    "A": {
+      "schema": "mineru",
+      "version": "mineru-bailian-v2",
+      "max_chars": 820
+    },
+    "B": {
+      "schema": "family",
+      "version": "family-v1",
+      "parent_chars": 1600,
+      "parent_max": 1800,
+      "child_chars": 420,
+      "overlap_chars": 60
+    }
+  },
+  "embedding": "qwen3.7-text-embedding",
+  "dimension": 1024,
+  "dense": "pgvector-exact-cosine",
+  "bm25": {
+    "k1": 1.2,
+    "b": 0.75,
+    "terms": "Chinese bigram"
+  },
+  "rrf": {
+    "k": 60,
+    "depth": 60
+  },
+  "filters": "only question mentions or explicit user filters",
+  "rerank": false,
+  "rank_pages": 10,
+  "cutoffs": [
+    5,
+    10
+  ],
+  "expand_after_pages": 10,
+  "context_encoding": "cl100k_base",
+  "context_tokens": 6144,
+  "generator": "qwen-flash",
+  "temperature": 0,
+  "max_tokens": 1600,
+  "unit": "original PDF physical page with independently annotated anchor",
+  "coverage": "partial corpora are development only; no negatives or final scores",
+  "adjudication": "all gold points supported, reference page and quote verified; human review for semantic correctness"
+}

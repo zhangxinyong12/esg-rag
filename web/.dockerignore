@@ -1,0 +1,10 @@
+**
+!package*.json
+!tsconfig.json
+!next.config.ts
+!app/
+!app/**
+!lib/
+!lib/**
+!public/
+!public/**
