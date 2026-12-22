@@ -2,7 +2,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {ArrowUp, ArrowUpRight, BookOpen, Building2, CalendarDays, Check, ChevronDown, FileSearch, GitCompareArrows, History, Layers, LoaderCircle, Search, Sparkles, Waypoints, X} from 'lucide-react'
 import {Answer, ApiError, Company, Fact, Pipeline, request} from '@/lib/client'
-import {Header, PipelinePanel, Preview} from './parts'
+import {Header, PipelinePanel, Preview} from '../parts'
 
 const examples = [
   {title:'单家公司', icon:Building2, text:'贵州茅台2025年怎样利用酿酒副产物开发可降解包装材料？', need:{codes:['600519'], years:[2025]}},
