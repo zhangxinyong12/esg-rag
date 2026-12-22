@@ -47,6 +47,7 @@ def client():
 
 def request(path, model, purpose, **params):
     _local.last_usage = None
+    _local.last_response = None
     cache = None
     if purpose in ("rerank", "answer"):
         # 提示词、片段或模型变化时重新请求，鉴权头从不进入缓存或日志。
@@ -55,6 +56,7 @@ def request(path, model, purpose, **params):
         with connect() as db:
             row = db.execute("SELECT payload FROM rag.model_cache WHERE fingerprint=%s", (cache,)).fetchone()
             if row:
+                _local.last_response = row[0]
                 return row[0]
     if os.getenv("ESG_OFFLINE") == "1":
         raise ServiceError(f"离线运行缺少 {model} 的响应缓存")
@@ -85,6 +87,7 @@ def request(path, model, purpose, **params):
         if cache and field in data:
             db.execute("INSERT INTO rag.model_cache VALUES (%s,%s) ON CONFLICT DO NOTHING",
                        (cache, Jsonb({field: data[field]})))
+    _local.last_response = data
     return data
 
 
@@ -163,6 +166,11 @@ def embed_documents(db, model):
 
 def last_usage():
     return getattr(_local, "last_usage", None)
+
+
+def last_response():
+    # 全过程面板用：本次请求的原始响应（缓存命中时为缓存载荷）。只读，不进日志。
+    return getattr(_local, "last_response", None)
 
 
 def usage(db):

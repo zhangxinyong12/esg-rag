@@ -2,6 +2,7 @@
 import csv
 import json
 import re
+from contextlib import nullcontext
 from psycopg.rows import dict_row
 from collections import defaultdict
 from itertools import zip_longest
@@ -10,27 +11,41 @@ from . import bailian
 from .corpus import CODES, DATA, YEARS
 from .database import INDEX, connect
 from .family import PROTOCOL
-from .index import Chunk, HEADING, compact, normalize, tokens
+from .index import Chunk, HEADING, compact, digest, normalize, tokens
 
 EMPTY = "证据不足，无法依据样本报告回答。"
 
 
-def scope(question, companies=None, years=None):
+def scope(question, companies=None, years=None, trace=None):
     with (DATA / "whitelist/000300.csv").open(encoding="utf-8-sig") as f:
         names = {r["sec_name"].replace(" ", ""): r["sec_code"] for r in csv.DictReader(f)}
+    # 判定依据只记录、不参与判定：问题文本里命中的公司/年度线索。
+    basis = {"params": bool(companies or years),
+             "names": [n for n in names if n in question],
+             "codes": re.findall(r"(?<!\d)[036]\d{5}(?!\d)", question),
+             "years": sorted(set(map(int, re.findall(r"(?<!\d)20\d{2}(?!\d)", question)))),
+             "ranges": re.findall(r"(20\d\d)年?\s*[-—~至到]\s*(20\d\d)", question)}
     if not companies:
-        companies = [n for n in names if n in question] + re.findall(r"(?<!\d)[036]\d{5}(?!\d)", question)
+        companies = basis["names"] + basis["codes"]
     codes = {names.get(n, n) for n in companies}
     if codes - set(CODES):
-        raise ValueError("证据不足，公司不在 20 家样本内，请用清单中的简称或代码")
+        reason = "证据不足，公司不在 20 家样本内，请用清单中的简称或代码"
+        if trace:
+            trace.set("scope", error=reason)
+        raise ValueError(reason)
     if not years:
-        years = set(map(int, re.findall(r"(?<!\d)20\d{2}(?!\d)", question)))
-        for a, b in re.findall(r"(20\d\d)年?\s*[-—~至到]\s*(20\d\d)", question):
+        years = set(basis["years"])
+        for a, b in basis["ranges"]:
             years.update(range(int(a), int(b)+1))
         if "近四年" in question or "这四年" in question:
             years.update(YEARS)
     if set(years) - set(YEARS):
-        raise ValueError("证据不足，报告年仅覆盖 2022 至 2025。若问题涉及目标年，请单独指定报告年")
+        reason = "证据不足，报告年仅覆盖 2022 至 2025。若问题涉及目标年，请单独指定报告年"
+        if trace:
+            trace.set("scope", error=reason)
+        raise ValueError(reason)
+    if trace:
+        trace.set("scope", companies=sorted(codes), years=sorted(years), basis=basis)
     return codes, set(years)
 
 
@@ -85,15 +100,27 @@ class Search:
                 "SELECT * FROM reports ORDER BY code,year")}
         self.model = bailian.DEFAULT
 
-    def prepare(self, model, questions, cached_only=False):
+    def prepare(self, model, questions, cached_only=False, trace=None):
         self.model = model
         if self.db.execute("""SELECT 1 FROM chunks c JOIN reports r ON r.id=c.report_id
                 WHERE r.enabled AND NOT EXISTS (SELECT 1 FROM rag.embeddings e
                   WHERE e.model=%s AND e.fingerprint=c.fingerprint) LIMIT 1""", (model,)).fetchone():
             raise bailian.ServiceError(f"{model} 文档索引不完整，请先运行 embed")
-        return bailian.queries(self.db, model, questions, cached_only)
+        cached = None
+        if trace:
+            # 调用前先查问题向量是否全部入库：全部命中则本次不会调用嵌入 API。
+            keys = [digest(t) for t in questions]
+            found = {row[0] for row in self.db.execute(
+                "SELECT fingerprint FROM rag.query_embeddings WHERE model=%s AND fingerprint=ANY(%s)",
+                (model, keys))}
+            cached = all(k in found for k in keys)
+        with trace.stage("embed") if trace else nullcontext():
+            vectors = bailian.queries(self.db, model, questions, cached_only)
+        if trace:
+            trace.set("embed", model=model, cached=cached)
+        return vectors
 
-    def rank(self, question, filters, vector=None, *, dense_only=False, rerank=False, k=10):
+    def rank(self, question, filters, vector=None, *, dense_only=False, rerank=False, k=10, trace=None):
         codes, years = filters
         original = question
         where, params = ["r.enabled"], []
@@ -109,54 +136,83 @@ class Search:
             return code if codes else None, year if years else None
 
         groups, pages = defaultdict(lambda: [[], []]), {}
-        bm25_scores, dense_scores = {}, {}
-        if not dense_only:
-            for (code, year), r in self.reports.items():
-                if code in codes:
-                    question = question.replace(code, "").replace(r["name"], "")
-                if year in years:
-                    question = question.replace(str(year), "")
-            terms = list(dict.fromkeys(tokens(question)))
-            sql = BM25 + clause + BM25_ORDER
-            for cid, code, year, page, score in self.db.execute(sql, [terms, terms, *params]):
-                groups[group(code, year)][0].append(cid)
-                pages[cid] = (code, year, page)
-                bm25_scores[cid] = score
-        if vector is not None:
-            # 过滤条件和精确余弦距离都在 pgvector 中执行，应用只取排序后的 ID。
-            sql = DENSE + clause + " ORDER BY distance,c.id"
-            for cid, code, year, page, distance in self.db.execute(sql, [vector, self.model, *params]):
-                groups[group(code, year)][1].append(cid)
-                pages[cid] = (code, year, page)
-                dense_scores[cid] = distance
-        ranked, rrf_values = [], {}
-        for key in sorted(groups):
-            lexical, dense = groups[key]
-            channels = [dense] if dense_only else [lexical] if vector is None else [lexical, dense]
-            order, values = rrf(*channels)
-            rrf_values.update(values)
-            unique = {}
-            for cid in order:
-                unique.setdefault(pages[cid], cid)
-            ranked.append(list(unique.values()))
-        ids = interleave(ranked)[:max(20, k) if rerank else k]
-        if not ids:
-            return []
-        parent = "c.parent_id" if self.index == "family" else "NULL"
-        chunks = {cid: Chunk(*row, scores={"bm25": _round4(bm25_scores.get(cid)),
-                                           "dense": _round4(dense_scores.get(cid)),
-                                           "rrf": rrf_values[cid]})
-                  for cid, *row in self.db.execute(f"""
-            SELECT c.id,r.code,r.name,r.year,c.page,c.section,c.body,{parent}
-            FROM chunks c JOIN reports r ON r.id=c.report_id WHERE r.enabled AND c.id=ANY(%s)""", (ids,))}
-        candidates = [chunks[i] for i in ids if i in chunks]
+        bm25_scores, dense_scores, rrf_values = {}, {}, {}
+        with trace.stage("recall") if trace else nullcontext():
+            if not dense_only:
+                for (code, year), r in self.reports.items():
+                    if code in codes:
+                        question = question.replace(code, "").replace(r["name"], "")
+                    if year in years:
+                        question = question.replace(str(year), "")
+                terms = list(dict.fromkeys(tokens(question)))
+                sql = BM25 + clause + BM25_ORDER
+                for cid, code, year, page, score in self.db.execute(sql, [terms, terms, *params]):
+                    groups[group(code, year)][0].append(cid)
+                    pages[cid] = (code, year, page)
+                    bm25_scores[cid] = score
+            if vector is not None:
+                # 过滤条件和精确余弦距离都在 pgvector 中执行，应用只取排序后的 ID。
+                sql = DENSE + clause + " ORDER BY distance,c.id"
+                for cid, code, year, page, distance in self.db.execute(sql, [vector, self.model, *params]):
+                    groups[group(code, year)][1].append(cid)
+                    pages[cid] = (code, year, page)
+                    dense_scores[cid] = distance
+            ranked = []
+            for key in sorted(groups):
+                lexical, dense = groups[key]
+                channels = [dense] if dense_only else [lexical] if vector is None else [lexical, dense]
+                order, values = rrf(*channels)
+                rrf_values.update(values)
+                unique = {}
+                for cid in order:
+                    unique.setdefault(pages[cid], cid)
+                ranked.append(list(unique.values()))
+            fused = interleave(ranked)  # 融合进入序（截取前）
+            ids = fused[:max(20, k) if rerank else k]
+            if not ids:
+                if trace:
+                    trace.set("recall", candidates=[], total=0)
+                return []
+            # 面板要展示截取前的融合候选：debug 下多取前 20 条的块内容（只读，不影响检索）。
+            fetch_ids = list(dict.fromkeys([*ids, *fused[:20]])) if trace else ids
+            parent = "c.parent_id" if self.index == "family" else "NULL"
+            chunks = {cid: Chunk(*row, scores={"bm25": _round4(bm25_scores.get(cid)),
+                                               "dense": _round4(dense_scores.get(cid)),
+                                               "rrf": rrf_values[cid]})
+                      for cid, *row in self.db.execute(f"""
+                SELECT c.id,r.code,r.name,r.year,c.page,c.section,c.body,{parent}
+                FROM chunks c JOIN reports r ON r.id=c.report_id WHERE r.enabled AND c.id=ANY(%s)""", (fetch_ids,))}
+            candidates = [chunks[i] for i in ids if i in chunks]
+            if trace:
+                entries = []
+                for cid in fused[:20]:
+                    c = chunks.get(cid)
+                    if not c:
+                        continue
+                    entries.append(dict(key=c.key, report_id=self.reports[(c.code, c.year)]["id"],
+                                        name=c.name, code=c.code, year=c.year, page=c.page,
+                                        section=c.section, scores=c.scores, text=c.text[:200]))
+                trace.set("recall", candidates=entries, total=len(fused))
         if rerank and candidates:
-            order = bailian.rerank(original, [x.document for x in candidates])
-            buckets = defaultdict(list)
-            for i in order:
-                c = candidates[i]
-                buckets[group(c.code, c.year)].append(c)
-            candidates = interleave(buckets.values())
+            entered = candidates  # 重排前的融合进入序
+            with trace.stage("rerank") if trace else nullcontext():
+                order = bailian.rerank(original, [x.document for x in entered])
+                buckets = defaultdict(list)
+                for i in order:
+                    c = entered[i]
+                    buckets[group(c.code, c.year)].append(c)
+                candidates = interleave(buckets.values())
+            if trace:
+                # 重排分取自百炼原始响应；last_usage 为 None 即本次命中缓存。
+                results = (bailian.last_response() or {}).get("output", {}).get("results", [])
+                scores = {r.get("index"): r.get("relevance_score") for r in results}
+                trace.set("rerank", enabled=True, model=bailian.RERANK,
+                          cached=bailian.last_usage() is None,
+                          candidates=[{"key": entered[i].key, "rerank_score": scores.get(i),
+                                       "rank_fusion": i + 1, "rank_rerank": pos}
+                                      for pos, i in enumerate(order, 1)])
+        elif trace:
+            trace.set("rerank", enabled=False)
         return candidates[:k]
 
     def heading(self, c, quote=None):
@@ -191,7 +247,7 @@ quote只摘取支持回答的连续短语，逐字复制10至35字。每条claim
 每家公司每年最多两条，合计最多六条。没有直接证据或前提不成立时只返回 {"facts":[]}。"""
 
 
-def context(search, hits):
+def context(search, hits, trace=None):
     """子块只决定父块的排序。展开后按原页提供独立来源，保留物理页边界。"""
     import tiktoken
 
@@ -209,53 +265,105 @@ def context(search, hits):
             passages.extend(Chunk(hit.code, hit.name, hit.year, page, hit.section, text, pid)
                             for page, text in ordered)
     packed, sources, size = [], {}, 0
-    for c in passages:
+    for i, c in enumerate(passages):
         key = c.key if c.key not in sources else f"{c.key}#{len(sources)+1}"
         item = {"source": key, "text": c.document}
         candidate = json.dumps([*packed, item], ensure_ascii=False)
         count = len(enc.encode_ordinary(candidate))
         if count > PROTOCOL["context_tokens"]:
+            if trace:
+                # 预算截断：断点起的块本次都不会送入模型，如实记录（含断点块本身）。
+                trace.set("context", dropped=[{"key": x.key, "report_id": search.reports[(x.code, x.year)]["id"],
+                                               "page": x.page, "section": x.section,
+                                               "text": x.document[:200], "reason": "budget"}
+                                              for x in passages[i:]])
             break
         packed.append(item)
         sources[key] = c
         size = count
+    if trace:
+        trace.set("context", blocks=[{"key": key, "report_id": search.reports[(c.code, c.year)]["id"],
+                                      "page": c.page, "section": c.section, "text": c.document}
+                                     for key, c in sources.items()],
+                  tokens_estimate=size)
     return packed, sources, size
 
 
-def grounded(question, hits, search, filters, prepared=None):
+def grounded(question, hits, search, filters, prepared=None, trace=None):
     # 已投用的 PDF 文本基线仍使用原有八页提示和响应缓存。预算仅属于冻结的 A/B 实验。
     if prepared is None and search.index == "baseline":
-        prepared = ([{"source": c.key, "text": c.document} for c in hits],
-                    {c.key: c for c in hits}, 0)
-    evidence, sources, _ = prepared or context(search, hits)
+        # 快捷路径同样计阶段耗时，面板各阶段口径一致。
+        with trace.stage("context") if trace else nullcontext():
+            prepared = ([{"source": c.key, "text": c.document} for c in hits],
+                        {c.key: c for c in hits}, 0)
+        if trace:
+            trace.set("context", blocks=[{"key": c.key, "report_id": search.reports[(c.code, c.year)]["id"],
+                                          "page": c.page, "section": c.section, "text": c.document}
+                                         for c in hits],
+                      dropped=[], tokens_estimate=0)
+    if prepared is not None:
+        evidence, sources, size = prepared
+    else:
+        with trace.stage("context") if trace else nullcontext():
+            evidence, sources, size = context(search, hits, trace=trace)
     if not evidence:
         return [], []
-    data = bailian.generate([{"role": "system", "content": PROMPT},
-                             {"role": "user", "content": json.dumps(
-                                 {"问题": question, "片段": evidence}, ensure_ascii=False)}])
+    messages = [{"role": "system", "content": PROMPT},
+                {"role": "user", "content": json.dumps(
+                    {"问题": question, "片段": evidence}, ensure_ascii=False)}]
+    if trace:
+        trace.set("prompt", system=PROMPT, user=messages[1]["content"])
+    with trace.stage("generate") if trace else nullcontext():
+        data = bailian.generate(messages)
+    if trace:
+        # request() 每次先清空 last_usage：调用后为 None 即命中缓存，无本次用量。
+        usage = bailian.last_usage()
+        choices = (bailian.last_response() or {}).get("choices") or [{}]
+        trace.set("generate", model=bailian.CHAT, cached=usage is None,
+                  raw=choices[0].get("message", {}).get("content"),
+                  facts=data.get("facts") if isinstance(data, dict) else None,
+                  usage=None if usage is None else {"total": usage[2], "output": usage[3]})
     result, covered, missing = [], defaultdict(int), []
     facts = data.get("facts") if isinstance(data, dict) else None
     if not isinstance(facts, list):
         raise bailian.ServiceError("回答格式异常")
-    for fact in facts[:6]:
-        if not isinstance(fact, dict):
-            continue
-        key, claim, quote = (fact.get(name) for name in ("source", "claim", "quote"))
-        if not isinstance(key, str) or key not in sources:
-            continue
-        c = sources[key]
-        # 所有文件与页码均取自索引。无逐字锚点的生成内容不展示。
-        if not isinstance(quote, str) or not isinstance(claim, str) or not claim.strip():
-            continue
-        if len(compact(quote)) < 6 or compact(quote) not in compact(c.text):
-            continue
-        if covered.get((c.code, c.year), 0) >= 2 or not search.source_contains(c, quote):
-            continue
-        covered[c.code, c.year] += 1
-        quote = "".join(quote.splitlines()).strip()
-        # 原文验证使用完整引文，仅展示时缩短较长段落。
-        excerpt = quote if len(quote) <= 80 else quote[:80] + "…"
-        result.append((c, claim.strip(), excerpt))
+    checks = [] if trace else None
+
+    def record(key, quote_ok=False, page_ok=None):
+        # 每条 fact 的校验结论如实入账；未执行到的检查记 None。
+        if trace:
+            checks.append(dict(key=key, quote_ok=quote_ok, page_ok=page_ok, shown=False))
+
+    with trace.stage("verify") if trace else nullcontext():
+        for fact in facts[:6]:
+            if not isinstance(fact, dict):
+                record(None)
+                continue
+            key, claim, quote = (fact.get(name) for name in ("source", "claim", "quote"))
+            if not isinstance(key, str) or key not in sources:
+                record(key if isinstance(key, str) else None)
+                continue
+            c = sources[key]
+            # 所有文件与页码均取自索引。无逐字锚点的生成内容不展示。
+            if not isinstance(quote, str) or not isinstance(claim, str) or not claim.strip():
+                record(key)
+                continue
+            if len(compact(quote)) < 6 or compact(quote) not in compact(c.text):
+                record(key)
+                continue
+            page_ok = None if covered.get((c.code, c.year), 0) >= 2 else search.source_contains(c, quote)
+            record(key, quote_ok=True, page_ok=page_ok)
+            if page_ok is not True:
+                continue
+            covered[c.code, c.year] += 1
+            quote = "".join(quote.splitlines()).strip()
+            # 原文验证使用完整引文，仅展示时缩短较长段落。
+            excerpt = quote if len(quote) <= 80 else quote[:80] + "…"
+            result.append((c, claim.strip(), excerpt))
+            if trace:
+                checks[-1]["shown"] = True
+    if trace:
+        trace.set("verify", facts=checks)
     codes, years = filters
     for code in sorted(codes or {None}):
         for year in sorted(years or {None}):
