@@ -15,6 +15,7 @@ from . import admin, bailian
 from .corpus import source_path
 from .database import connect, INDEX
 from .index import digest
+from .pipeline_trace import PipelineTrace
 from .search import EMPTY, Search, grounded, scope
 
 app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
@@ -49,6 +50,8 @@ class Question(Input):
     companies: list[str] = Field(default_factory=list, max_length=20)
     years: list[int] = Field(default_factory=list, max_length=4)
     rerank: bool = False
+    # debug 只增不改：true 时响应多带 pipeline 全过程对象，检索与生成不受影响。
+    debug: bool = False
 
 
 class Login(Input):
@@ -115,14 +118,24 @@ def capacity():
         slots.release()
 
 
+def respond(trace, facts, message):
+    # debug=false 时响应结构与现状完全一致：不出现 pipeline 键。
+    body = {"facts": facts, "message": message}
+    if trace:
+        body["pipeline"] = trace.to_dict()
+    return body
+
+
 @app.post("/ask")
 def ask(body: Question):
     q = body.question
+    trace = PipelineTrace() if body.debug else None
     try:
-        filters = codes, years = scope(q, body.companies, body.years)
+        filters = codes, years = scope(q, body.companies, body.years, trace=trace)
     except ValueError as exc:
-        return {"facts": [], "message": str(exc)}
+        return respond(trace, [], str(exc))
     if len(codes or [None])*len(years or [None]) > 6:
+        # 纯校验拒绝，任何步骤未执行：与现状一致，不带 pipeline。
         raise HTTPException(422, "请缩小范围，每次最多比较 6 个公司与年度组合。")
     with capacity():
         search = Search()
@@ -130,16 +143,20 @@ def ask(body: Question):
             ready = {(c, y) for (c, y), r in search.reports.items() if r["enabled"]
                      and (not codes or c in codes) and (not years or y in years)}
             if not ready:
-                return {"facts": [], "message": "所选范围暂无已启用的报告，请调整公司或报告年度。"}
+                return respond(trace, [], "所选范围暂无已启用的报告，请调整公司或报告年度。")
             try:
-                vector = search.prepare(bailian.DEFAULT, [q])[0]
-                hits = search.rank(q, filters, vector, rerank=body.rerank, k=8)
+                vector = search.prepare(bailian.DEFAULT, [q], trace=trace)[0]
+                hits = search.rank(q, filters, vector, rerank=body.rerank, k=8, trace=trace)
                 if not hits:
-                    return {"facts": [], "message": EMPTY}
-                facts, missing = grounded(q, hits, search, filters)
+                    return respond(trace, [], EMPTY)
+                facts, missing = grounded(q, hits, search, filters, trace=trace)
             except bailian.ServiceError as exc:
                 logger.warning("upstream unavailable: %s", exc)
-                raise HTTPException(503, "模型服务或向量索引暂不可用，请联系管理员检查配置。") from None
+                # 上游故障：已完成阶段的部分过程随 503 返回（无 debug 时仅 message）。
+                content = {"message": "模型服务或向量索引暂不可用，请联系管理员检查配置。"}
+                if trace:
+                    content["pipeline"] = trace.to_dict()
+                return JSONResponse(status_code=503, content=content)
             result = []
             with search.db.transaction():
                 for c, claim, quote in facts:
@@ -149,7 +166,7 @@ def ask(body: Question):
                     result.append(dict(id=r["id"], code=c.code, name=c.name, year=c.year,
                                        title=r["title"], pages=r["pages"], page=c.page,
                                        section=search.heading(c, quote), claim=claim, quote=quote))
-            return {"facts": result, "message": " ".join(missing) if result else EMPTY}
+            return respond(trace, result, " ".join(missing) if result else EMPTY)
 
 
 @app.get("/admin")

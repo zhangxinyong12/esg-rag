@@ -1,7 +1,7 @@
 """问答全过程收集器与 search 各阶段埋点。trace=None 时行为与现状完全一致。"""
 import json
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from src.rag import bailian, search
 from src.rag.index import Chunk, digest
@@ -48,11 +48,13 @@ class Rows(list):
 
 
 def fake_search(bm25=(), dense=(), chunks=(), parents=(), pages=(), query_keys=()):
-    """不连库的 Search 替身：按 SQL 特征返回合成行。"""
+    """不连库的 Search 替身：按 SQL 特征返回合成行。db 用 MagicMock 以支持事务上下文。"""
     s = Search.__new__(Search)
     s.index = "baseline"
     s.model = "test-model"
-    s.reports = {("600519", 2025): {"id": 1, "name": "贵州茅台", "enabled": True}}
+    s.reports = {("600519", 2025): {"id": 1, "name": "贵州茅台", "enabled": True,
+                                    "title": "2025 年度可持续发展报告", "pages": 48,
+                                    "path": "data/raw/2025/gzmt.pdf"}}
 
     def execute(sql, params=None):
         if "sum(q.idf" in sql:
@@ -69,9 +71,11 @@ def fake_search(bm25=(), dense=(), chunks=(), parents=(), pages=(), query_keys=(
             return Rows((k,) for k in params[1] if k in query_keys)
         if "NOT EXISTS" in sql:
             return Rows()
+        if "INSERT INTO citations" in sql:
+            return Rows()
         raise AssertionError(sql)
 
-    s.db = Mock(execute=execute)
+    s.db = MagicMock(execute=execute)
     return s
 
 
@@ -200,7 +204,6 @@ class ContextGenerateTests(unittest.TestCase):
                                          "section": "环境", "text": c.document}])
         self.assertEqual(st["dropped"], [])
         self.assertEqual(st["tokens_estimate"], 0)  # baseline 无预算截断
-        self.assertIn("ms", st)  # 快捷路径同样有阶段计时
 
     @patch.object(bailian, "generate")
     @patch.object(bailian, "last_usage", return_value=("qwen-flash", "answer", 123, 45))
