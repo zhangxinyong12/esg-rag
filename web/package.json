@@ -4,6 +4,7 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
     "start": "next start --hostname 127.0.0.1",
+    "prebuild": "node scripts/generate-companies.mjs",
     "build": "next build",
     "typecheck": "next typegen && tsc --noEmit"
   },
