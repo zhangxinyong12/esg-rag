@@ -97,8 +97,8 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 - `/`：公共落地页（静态生成），含 title/description/keywords/OG 元数据与 WebSite/WebApplication JSON-LD；内容区块覆盖产品定位、功能亮点、收录范围、公司覆盖列表与常见问题，「进入问答系统」按钮进入 `/qa`。
 - `/qa`：问答应用（含「查看全过程」面板），全站公开可访问。
 - `/sitemap.xml` 与 `/robots.txt`：公开页（`/`、`/qa`）列入 sitemap；robots 允许全部抓取，仅 `Disallow /api` 同源代理。
-- 关键词体系：核心词维护在 [web/lib/seo.ts](web/lib/seo.ts)；公司名×年度长尾词由 `web/scripts/generate-companies.mjs` 从 [data/metadata](data/metadata) 真实元数据交叉生成，人类可读清单见 [docs/SEO-KEYWORDS.md](docs/SEO-KEYWORDS.md)（当前 2233 条：核心词 34、公司词 1184、公司×年度词 1015）。
-- 公司覆盖清单 `web/lib/companies.generated.ts` 在 `npm run build` 时（prebuild 钩子）自动从元数据再生成；元数据更新后重新构建并提交该文件即可。Docker 镜像构建上下文不含 `data/`，此时沿用仓库中已提交的清单。
+- 关键词体系：核心词维护在 [web/lib/seo.ts](web/lib/seo.ts)；公司名×年度长尾词由 `web/scripts/generate-companies.mjs` 从 [data/metadata](data/metadata) 真实元数据交叉生成，人类可读清单见 [docs/SEO-KEYWORDS.md](docs/SEO-KEYWORDS.md)（登记表口径 2225 条，仅供所有者站外投放；站点公开承诺仅白名单口径：20 家公司 · 80 份报告 · 2022—2025 年度）。
+- 公司覆盖清单 `web/lib/whitelist.generated.ts`（真实可查询口径，来自 `data/whitelist/000300.csv` × `data/rag80.csv`）在 `npm run build` 时（prebuild 钩子）自动再生成；元数据更新后重新构建并提交该文件即可。Docker 镜像构建上下文不含 `data/`，此时沿用仓库中已提交的清单。公开页面只使用白名单口径，登记表口径禁止出现在对外内容中。
 
 ## 费用与数据范围
 

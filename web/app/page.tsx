@@ -1,8 +1,14 @@
 import type {Metadata} from 'next'
 import {FileSearch, GitCompareArrows, Waypoints, BookOpenText} from 'lucide-react'
-import {COMPANIES} from '@/lib/companies.generated'
+import {WHITELIST} from '@/lib/whitelist.generated'
 import {CORE_KEYWORDS, SITE_DESC, SITE_NAME, SITE_TAGLINE, SITE_URL} from '@/lib/seo'
 import {Header} from './parts'
+
+// 公司覆盖统计由生成的白名单清单推导，对外口径始终等于真实可查询范围（20 家 · 80 份）。
+const companyCount = WHITELIST.length
+const reportCount = WHITELIST.reduce((n,c)=>n+c.years.length,0)
+const years = WHITELIST.flatMap(c=>c.years)
+const span = years.length ? [Math.min(...years), Math.max(...years)] : [2022, 2025]
 
 const features = [
   {icon: FileSearch, title: '逐字引文溯源', text: '每条回答附报告原文逐字引文，一键定位 PDF 原页，重要信息当场核对。'},
@@ -17,15 +23,10 @@ const faqs = [
   {q: 'ESG 问答结果可靠吗，如何溯源到报告原文？',
    a: '每条回答都附逐字引文与 PDF 原页定位，可一键查看原页核对；回答仅依据已启用的年度报告生成，并经引用校验环节剔除无出处的内容。'},
   {q: '收录哪些公司的哪些年度报告？',
-   a: `收录沪深300成分公司 2022—2025 年度报告中的 ESG 报告、可持续发展报告与社会责任报告，共 ${COMPANIES.reduce((n,c)=>n+c.years.length,0)} 份中文报告原文，覆盖清单见下方公司列表。`},
+   a: `覆盖 ${companyCount} 家沪深300成分公司 ${span[0]}—${span[1]} 年度报告中的 ESG 报告、可持续发展报告与社会责任报告，共 ${reportCount} 份中文全文，覆盖清单见下方公司列表。`},
   {q: '支持多公司多年度对比吗？',
    a: '支持。可同时筛选多家公司与多个年度，对比不同公司在双碳、碳排放、碳中和、公司治理等 ESG 议题上的实践差异。'},
 ]
-
-// 公司覆盖统计由生成的静态清单推导，与 data/metadata 保持一致。
-const years = COMPANIES.flatMap(c=>c.years)
-const span = years.length ? [Math.min(...years), Math.max(...years)] : [2022, 2025]
-const reportCount = COMPANIES.reduce((n,c)=>n+c.years.length,0)
 
 export const metadata: Metadata = {
   title: `${SITE_NAME} — ${SITE_TAGLINE}`,
@@ -60,8 +61,8 @@ export default function Landing(){
       <div className="scenery" aria-hidden="true"/>
       <section className="hero">
         <h1>A股上市公司 <span>ESG 报告</span> 智能问答研究台</h1>
-        <p>针对沪深300成分公司的年度报告、可持续发展报告与社会责任报告，用中文提问即可获得逐字溯源到 PDF 原页的研究回答。</p>
-        <p className="stats">{COMPANIES.length} 家公司 · {reportCount} 份中文报告 · {span[0]}—{span[1]} 年度</p>
+        <p>针对精选 {companyCount} 家沪深300成分公司的年度报告、可持续发展报告与社会责任报告，用中文提问即可获得逐字溯源到 PDF 原页的研究回答。</p>
+        <p className="stats">{companyCount} 家公司 · {reportCount} 份中文报告 · {span[0]}—{span[1]} 年度</p>
         <a className="submit cta" href="/qa">进入问答系统</a>
       </section>
       <section className="features">
@@ -74,13 +75,13 @@ export default function Landing(){
       </section>
       <section className="scope">
         <h2>收录范围</h2>
-        <p>以沪深300成分公司为对象，收录 {span[0]}—{span[1]} 年度报告、可持续发展报告（ESG 报告）与社会责任报告，
-          共 {reportCount} 份中文报告原文。无论是碳排放与双碳议题、公司治理与 ESG 披露细节，还是跨年度年报解读，
-          都可以直接向问答系统提问，检索引擎在报告原文中定位依据，并给出可核对的逐字引文。</p>
+        <p>覆盖白名单精选的 {companyCount} 家沪深300成分公司 {span[0]}—{span[1]} 四个报告年度，共 {reportCount} 份中文全文，
+          含年度报告、可持续发展报告（ESG 报告）与社会责任报告。无论是碳排放与双碳议题、公司治理与 ESG 披露细节，
+          还是跨年度年报解读，都可以直接向问答系统提问，检索引擎在报告原文中定位依据，并给出可核对的逐字引文。</p>
       </section>
       <section className="coverage">
         <h2>公司覆盖</h2>
-        <p className="chips">{COMPANIES.map(c=>
+        <p className="chips">{WHITELIST.map(c=>
           <a href="/qa" key={c.code} title={`${c.name}（${c.code}）· ${c.years.join('、')} 年度`}>{c.name}</a>)}</p>
       </section>
       <section className="faq">

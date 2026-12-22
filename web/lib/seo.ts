@@ -2,8 +2,9 @@
 // 公司名×年份长尾词由 web/scripts/generate-companies.mjs 从真实元数据生成，输出到 docs/SEO-KEYWORDS.md。
 export const SITE_NAME = '青屿 ESG 研究台'
 export const SITE_TAGLINE = 'A股上市公司 ESG 报告智能问答与检索平台'
+// 口径与 lib/whitelist.generated.ts 保持一致：真实可查询范围仅 20 家公司 · 80 份报告 · 2022—2025 年度。
 export const SITE_DESC =
-  '面向沪深300成分公司的 ESG 报告智能问答平台：覆盖 2022—2025 年度报告、可持续发展报告与社会责任报告，' +
+  '面向沪深300白名单精选 20 家上市公司的 ESG 报告智能问答平台：覆盖 2022—2025 四个报告年度共 80 份中文全文，' +
   '回答逐字引用报告原文并定位 PDF 原页，支持多公司多年度对比与 RAG 全过程展示。'
 // 公网部署时设置 SITE_URL，sitemap、robots 与 OG 的绝对地址随之更新。
 export const SITE_URL = process.env.SITE_URL ?? 'http://127.0.0.1:3000'
