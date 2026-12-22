@@ -6,8 +6,10 @@ export const SITE_TAGLINE = 'A股上市公司 ESG 报告智能问答与检索平
 export const SITE_DESC =
   '面向沪深300白名单精选 20 家上市公司的 ESG 报告智能问答平台：覆盖 2022—2025 四个报告年度共 80 份中文全文，' +
   '回答逐字引用报告原文并定位 PDF 原页，支持多公司多年度对比与 RAG 全过程展示。'
-// 公网部署时设置 SITE_URL，sitemap、robots 与 OG 的绝对地址随之更新。
+// 公网部署时设置 SITE_URL（构建期经 Dockerfile ARG 注入），sitemap、robots 与 OG 的绝对地址随之更新。
 export const SITE_URL = process.env.SITE_URL ?? 'http://127.0.0.1:3000'
+// sitemap lastmod 使用固定内容日期而非构建时间：每次重建不应向搜索引擎声明全站更新。
+export const CONTENT_UPDATED = '2026-12-23'
 
 // 核心词进入 <meta name="keywords"> 与 JSON-LD；正文中的长尾词织入落地页文案与公司覆盖列表。
 export const CORE_KEYWORDS = [

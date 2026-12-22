@@ -88,7 +88,7 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 | `MINERU_API_TOKEN` | 否 | MinerU 官方精准解析 | [mineru.net API 管理页](https://mineru.net/apiManage/docs) | `eyJ…` |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | 否 | 本机 Langfuse 项目密钥，仅 sync 服务消费 | 自托管实例项目设置，见 [docs/LANGFUSE.md](docs/LANGFUSE.md) | `pk-lf-…` / `sk-lf-…` |
 | `LANGFUSE_DOCKER_HOST` | 否 | 容器内访问 Langfuse 的地址（默认本机回环映射） | 自定 | `http://host.docker.internal:3001` |
-| `SITE_URL` | 否 | 对外访问地址（默认 `http://127.0.0.1:3000`），决定 sitemap/robots/OG 绝对地址 | 自定 | `https://esg.example.com` |
+| `SITE_URL` | 否 | 对外访问地址，web 镜像构建期注入，决定 sitemap/robots/OG 绝对地址；公网部署应设为实际域名 | 自定 | `https://esg.daydayago.top` |
 
 安全约定：`.env` 与 `.rag/` 已在 `.gitignore` 与 `.dockerignore` 中排除，绝不提交或进入镜像；一次性登录码、访问令牌与完整配置不要粘贴到工单或聊天。多实例隔离见 [RAG.md](RAG.md) 的备份与恢复章节。
 
@@ -96,7 +96,7 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 
 - `/`：公共落地页（静态生成），含 title/description/keywords/OG 元数据与 WebSite/WebApplication JSON-LD；内容区块覆盖产品定位、功能亮点、收录范围、公司覆盖列表与常见问题，「进入问答系统」按钮进入 `/qa`。
 - `/qa`：问答应用（含「查看全过程」面板），全站公开可访问。
-- `/sitemap.xml` 与 `/robots.txt`：公开页（`/`、`/qa`）列入 sitemap；robots 允许全部抓取，仅 `Disallow /api` 同源代理。
+- `/sitemap.xml` 与 `/robots.txt`：公开页（`/`、`/qa`）列入 sitemap；robots 允许全部抓取，仅 `Disallow /api` 同源代理。绝对地址由 `SITE_URL` 决定：`web/Dockerfile` 构建参数注入，compose `build.args` 从 `.env` 透传（缺省 `http://127.0.0.1:3000`），sitemap `lastmod` 取固定内容日期而非构建时间。
 - 关键词体系：核心词维护在 [web/lib/seo.ts](web/lib/seo.ts)；公司名×年度长尾词由 `web/scripts/generate-companies.mjs` 从 [data/metadata](data/metadata) 真实元数据交叉生成，人类可读清单见 [docs/SEO-KEYWORDS.md](docs/SEO-KEYWORDS.md)（登记表口径 2225 条，仅供所有者站外投放；站点公开承诺仅白名单口径：20 家公司 · 80 份报告 · 2022—2025 年度）。
 - 公司覆盖清单 `web/lib/whitelist.generated.ts`（真实可查询口径，来自 `data/whitelist/000300.csv` × `data/rag80.csv`）在 `npm run build` 时（prebuild 钩子）自动再生成；元数据更新后重新构建并提交该文件即可。Docker 镜像构建上下文不含 `data/`，此时沿用仓库中已提交的清单。公开页面只使用白名单口径，登记表口径禁止出现在对外内容中。
 

@@ -82,7 +82,10 @@ services:
       timeout: 5s
       retries: 5
   web:
-    build: ./web
+    build:
+      context: ./web
+      # SITE_URL 在 web 镜像构建期注入（可被 .env 覆盖），决定 sitemap/robots/OG 绝对地址。
+      args: {SITE_URL: "${SITE_URL:-http://127.0.0.1:3000}"}
     restart: unless-stopped
     init: true
     security_opt: [no-new-privileges:true]

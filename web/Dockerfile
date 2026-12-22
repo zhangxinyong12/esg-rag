@@ -7,6 +7,9 @@ COPY package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 
 FROM dependencies AS build
+# SITE_URL 在构建期注入：sitemap/robots/OG 为静态预渲染，绝对地址在 build 时固化。
+ARG SITE_URL=http://127.0.0.1:3000
+ENV SITE_URL=$SITE_URL
 COPY . .
 RUN npm run typecheck && npm run build
 
