@@ -51,7 +51,6 @@ class Question(Input):
     question: str = Field(min_length=1, max_length=500)
     companies: list[str] = Field(default_factory=list, max_length=20)
     years: list[int] = Field(default_factory=list, max_length=4)
-    rerank: bool = False
     # debug 只增不改：true 时响应多带 pipeline 全过程对象，检索与生成不受影响。
     debug: bool = False
 
@@ -161,7 +160,8 @@ def ask(body: Question):
                 return respond(trace, [], "所选范围暂无已启用的报告，请调整公司或报告年度。")
             try:
                 vector = search.prepare(bailian.DEFAULT, [q], trace=trace)[0]
-                hits = search.rank(q, filters, vector, rerank=body.rerank, k=8, trace=trace)
+                # Web 检索恒经重排（Question 已无 rerank 参数）；CLI/评测经 --rerank 自行控制。
+                hits = search.rank(q, filters, vector, rerank=True, k=8, trace=trace)
                 if not hits:
                     return respond(trace, [], EMPTY)
                 facts, missing = grounded(q, hits, search, filters, trace=trace)

@@ -23,8 +23,11 @@ Q = "贵州茅台2025年怎样处理酿酒副产物？"
 class AskPipelineTests(unittest.TestCase):
     @patch.object(bailian, "queries", return_value=["[0.1]"])
     @patch.object(bailian, "generate", return_value={"facts": [FACT]})
+    @patch.object(bailian, "last_usage", return_value=("qwen3-rerank", "rerank", 10, 0))
+    @patch.object(bailian, "last_response", return_value={"output": {"results": [{"index": 0, "relevance_score": 0.9}]}})
+    @patch.object(bailian, "rerank", return_value=[0])
     @patch("src.rag.api.Search", return_value=fake_search(**ROWS))
-    def test_ask_without_debug_omits_pipeline(self, search_cls, generate, queries):
+    def test_ask_without_debug_omits_pipeline(self, search_cls, rerank, last_response, last_usage, generate, queries):
         r = ask(Question(question=Q))
         self.assertNotIn("pipeline", r)
         self.assertEqual(r["message"], "")
@@ -33,8 +36,11 @@ class AskPipelineTests(unittest.TestCase):
 
     @patch.object(bailian, "queries", return_value=["[0.1]"])
     @patch.object(bailian, "generate", return_value={"facts": [FACT]})
+    @patch.object(bailian, "last_usage", return_value=("qwen3-rerank", "rerank", 10, 0))
+    @patch.object(bailian, "last_response", return_value={"output": {"results": [{"index": 0, "relevance_score": 0.9}]}})
+    @patch.object(bailian, "rerank", return_value=[0])
     @patch("src.rag.api.Search", return_value=fake_search(**ROWS))
-    def test_ask_with_debug_has_stages(self, search_cls, generate, queries):
+    def test_ask_with_debug_has_stages(self, search_cls, rerank, last_response, last_usage, generate, queries):
         plain = ask(Question(question=Q))
         traced = ask(Question(question=Q, debug=True))
         self.assertEqual(traced["facts"], plain["facts"])  # debug 只增不改
@@ -43,7 +49,11 @@ class AskPipelineTests(unittest.TestCase):
         self.assertEqual(p["version"], 1)
         self.assertEqual(set(p["stages"]),
                          {"scope", "embed", "recall", "rerank", "context", "prompt", "generate", "verify"})
-        self.assertEqual(p["stages"]["rerank"], {"enabled": False})
+        # 检索恒经重排：④ 恒为启用态并携带重排分与顺序对照。
+        st = p["stages"]["rerank"]
+        self.assertTrue(st["enabled"])
+        self.assertFalse(st["cached"])
+        self.assertEqual([c["rank_rerank"] for c in st["candidates"]], [1])
         self.assertTrue(p["stages"]["verify"]["facts"][0]["shown"])
         self.assertEqual(p["stages"]["scope"]["companies"], ["600519"])
         self.assertIn("text", p["stages"]["context"]["blocks"][0])
@@ -81,8 +91,11 @@ class AskPipelineTests(unittest.TestCase):
 
     @patch.object(bailian, "queries", return_value=["[0.1]"])
     @patch.object(bailian, "generate", side_effect=bailian.ServiceError("上游故障"))
+    @patch.object(bailian, "last_usage", return_value=("qwen3-rerank", "rerank", 10, 0))
+    @patch.object(bailian, "last_response", return_value={"output": {"results": [{"index": 0, "relevance_score": 0.9}]}})
+    @patch.object(bailian, "rerank", return_value=[0])
     @patch("src.rag.api.Search", return_value=fake_search(**ROWS))
-    def test_ask_upstream_failure_503_partial(self, search_cls, generate, queries):
+    def test_ask_upstream_failure_503_partial(self, search_cls, rerank, last_response, last_usage, generate, queries):
         r = ask(Question(question=Q, debug=True))
         self.assertEqual(r.status_code, 503)
         body = json.loads(r.body)
@@ -95,8 +108,11 @@ class AskPipelineTests(unittest.TestCase):
 
     @patch.object(bailian, "queries", return_value=["[0.1]"])
     @patch.object(bailian, "generate", side_effect=bailian.ServiceError("上游故障"))
+    @patch.object(bailian, "last_usage", return_value=("qwen3-rerank", "rerank", 10, 0))
+    @patch.object(bailian, "last_response", return_value={"output": {"results": [{"index": 0, "relevance_score": 0.9}]}})
+    @patch.object(bailian, "rerank", return_value=[0])
     @patch("src.rag.api.Search", return_value=fake_search(**ROWS))
-    def test_ask_upstream_failure_without_debug_keeps_detail(self, search_cls, generate, queries):
+    def test_ask_upstream_failure_without_debug_keeps_detail(self, search_cls, rerank, last_response, last_usage, generate, queries):
         # debug=false 响应与现状完全一致：503 保持 {"detail": …}，无 pipeline。
         with self.assertRaises(HTTPException) as ctx:
             ask(Question(question=Q))

@@ -108,14 +108,14 @@ export function PipelinePanel({pipeline, onOpenPage}:{pipeline:Pipeline; onOpenP
       </div>
     </details>}
     {s.rerank && <details>
-      <summary>④ 重排 · {s.rerank.enabled ? (s.rerank.model ?? '') + (s.rerank.cached ? ' · 缓存' : '') : '未启用'}{s.rerank.enabled && ms(s.rerank)}</summary>
-      {s.rerank.enabled ? <div className="rows">
+      <summary>④ 重排 · {s.rerank.model ?? ''}{s.rerank.cached ? ' · 缓存' : ''}{ms(s.rerank)}</summary>
+      <div className="rows">
         <p className="row muted">↑↓ 以重排相对融合进入序为基准；重排全局序再按公司×年度分组交错后送入上下文。</p>
         {(s.rerank.candidates ?? []).map(c=><div className="row" key={c.key}>
           <b>{label(c.key)}</b>
           <span>重排分 {score(c.rerank_score)} · 融合进入序第 {c.rank_fusion} → 重排全局序第 {c.rank_rerank} {arrow(c)}</span>
         </div>)}
-      </div> : <div className="rows"><p className="row muted">未启用重排：候选按融合序直接进入上下文组装。</p></div>}
+      </div>
     </details>}
     {s.context && <details>
       <summary>⑤ 上下文组装 · 送入 {(s.context.blocks ?? []).length} 块{s.context.dropped?.length ? ` · 预算丢弃 ${(s.context.dropped).length} 块` : ''}{ms(s.context)}</summary>

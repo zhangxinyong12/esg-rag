@@ -109,9 +109,9 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 
 ## 检索与引用
 
-- 先按公司、报告年、启停状态过滤，再混合召回：中文双字词 BM25（GIN 辅助）+ pgvector 1024 维 `qwen3.7-text-embedding` 精确余弦，两路各取前 60 项 RRF 融合；默认关闭重排（`--rerank` 开启，对至多 20 个候选调用 `qwen3-rerank`）。
+- 先按公司、报告年、启停状态过滤，再混合召回：中文双字词 BM25（GIN 辅助）+ pgvector 1024 维 `qwen3.7-text-embedding` 精确余弦，两路各取前 60 项 RRF 融合；重排对至多 20 个候选调用 `qwen3-rerank`：Web 问答恒启用，CLI 与评测经 `--rerank` 按需开启。
 - 生成用 `qwen-flash`，仅输出能通过逐字引文校验的结论；每条引用定位到报告名、公司、年度和 PDF 物理页，Web 内点击即预览原页。
-- `/ask` 请求参数：`question`（必填）、`companies`/`years`（可选筛选）、`rerank`（可选重排）、`debug`（默认 false；true 时响应额外携带 `pipeline` 全过程对象——范围解析依据、三种召回分数、重排顺序对照、送入模型的块与完整提示词、LLM 原始返回、逐条引用校验结论及各阶段耗时；缓存命中会如实标注。debug 只增不改，检索与生成逻辑不受影响）。
+- `/ask` 请求参数：`question`（必填）、`companies`/`years`（可选筛选）、`debug`（默认 false；true 时响应额外携带 `pipeline` 全过程对象——范围解析依据、三种召回分数、重排顺序对照、送入模型的块与完整提示词、LLM 原始返回、逐条引用校验结论及各阶段耗时；缓存命中会如实标注。debug 只增不改，检索与生成逻辑不受影响）。`rerank` 参数已移除：Web 检索恒经重排（extra=forbid 下传该字段会得到 422）。
 - Web 端回答卡片下方有「查看全过程」面板：页面右上开关控制，默认开启、内容按 8 个步骤折叠展示；召回为空或证据不足时同样可打开，便于诊断问题。
 - 检索语义详见 [RAG.md](RAG.md)。
 

@@ -1,6 +1,6 @@
 'use client'
 import {useEffect, useRef, useState} from 'react'
-import {ArrowUp, ArrowUpRight, BookOpen, Building2, CalendarDays, Check, ChevronDown, FileSearch, GitCompareArrows, History, Layers, LoaderCircle, Search, Sparkles, Waypoints, X} from 'lucide-react'
+import {ArrowUp, ArrowUpRight, BookOpen, Building2, CalendarDays, ChevronDown, FileSearch, GitCompareArrows, History, LoaderCircle, Search, Sparkles, Waypoints, X} from 'lucide-react'
 import {Answer, ApiError, Company, Fact, Pipeline, request} from '@/lib/client'
 import {Header, PipelinePanel, Preview, SiteFooter} from '../parts'
 
@@ -60,7 +60,6 @@ export default function Home(){
   const [failure,setFailure]=useState(false)
   const [companies,setCompanies]=useState<string[]>([])
   const [years,setYears]=useState<string[]>([])
-  const [rerank,setRerank]=useState(false)
   const [showPanel,setShowPanel]=useState(true)
   const [value,setValue]=useState('')
   const [loading,setLoading]=useState(false)
@@ -83,8 +82,8 @@ export default function Home(){
     if(example){setCompanies([]);setYears([]);setValue(q)}
     setQuestion(q.trim());setLoading(true);setError('');setAnswer(undefined);setFailurePipeline(undefined)
     try{
-      // 面板开启时带 debug:true；debug 只增不改，答案内容与不带面板时一致。
-      setAnswer(await request<Answer>('ask','POST',{question:q.trim(),rerank,debug:showPanel,
+      // 检索恒经重排；面板开启时带 debug:true，答案内容与不带面板时一致。
+      setAnswer(await request<Answer>('ask','POST',{question:q.trim(),debug:showPanel,
         companies:example?[]:companies,years:example?[]:years.map(Number)}))
     }catch(e){
       // 503 等失败响应携带已完成阶段的部分过程，错误态也渲染面板。
@@ -125,7 +124,6 @@ export default function Home(){
           <div className="toolbar">
             <Selector company items={(catalog||[]).map(c=>({id:c.code,name:c.name}))} selected={companies} change={setCompanies}/>
             <Selector items={periods.map(y=>({id:String(y),name:y+' 年'})).reverse()} selected={years} change={setYears}/>
-            <button className={'rank'+(rerank?' active':'')} title="对候选证据进行语义重排，增加一次模型调用" aria-pressed={rerank} onClick={()=>setRerank(!rerank)}>{rerank?<Check/>:<Layers/>}重排</button>
             <button className="submit" disabled={!count||loading||!value.trim()} onClick={()=>ask(value)} aria-label="提问">
               {loading?<LoaderCircle className="spin"/>:<ArrowUp/>}<span>提问</span></button>
           </div>
