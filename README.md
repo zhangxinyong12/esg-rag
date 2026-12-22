@@ -42,6 +42,8 @@ cp .env.example .env          # PowerShell: Copy-Item .env.example .env
 # 3. 构建并启动（首次约数分钟；数据库自动初始化与迁移）
 docker compose up -d --build
 docker compose ps             # 期望 db/api/web 均 healthy
+# api 无自身 build 配置，镜像由 migrate 服务构建并共享：
+# api 代码变更后重建镜像用 docker compose build migrate（随后 up -d api）。
 
 # 4. 最小样本：拉取 1 份公开 PDF 并建立索引（约 0.02—0.05 元模型费）
 docker compose run --rm --no-deps fetch --code 000157 --year 2022
