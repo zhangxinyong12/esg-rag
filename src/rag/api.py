@@ -152,11 +152,13 @@ def ask(body: Question):
                 facts, missing = grounded(q, hits, search, filters, trace=trace)
             except bailian.ServiceError as exc:
                 logger.warning("upstream unavailable: %s", exc)
-                # 上游故障：已完成阶段的部分过程随 503 返回（无 debug 时仅 message）。
-                content = {"message": "模型服务或向量索引暂不可用，请联系管理员检查配置。"}
                 if trace:
-                    content["pipeline"] = trace.to_dict()
-                return JSONResponse(status_code=503, content=content)
+                    # 上游故障：已完成阶段的部分过程随 503 返回。
+                    return JSONResponse(status_code=503, content={
+                        "message": "模型服务或向量索引暂不可用，请联系管理员检查配置。",
+                        "pipeline": trace.to_dict()})
+                # debug=false 响应与现状完全一致：保持 {"detail": …}，无 pipeline。
+                raise HTTPException(503, "模型服务或向量索引暂不可用，请联系管理员检查配置。") from None
             result = []
             with search.db.transaction():
                 for c, claim, quote in facts:

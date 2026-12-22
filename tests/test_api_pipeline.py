@@ -87,10 +87,21 @@ class AskPipelineTests(unittest.TestCase):
         self.assertEqual(r.status_code, 503)
         body = json.loads(r.body)
         self.assertIn("message", body)
+        self.assertNotIn("detail", body)
         st = body["pipeline"]["stages"]
         self.assertIn("scope", st)
         self.assertIn("generate", st)  # 已尝试的阶段保留（含计时）
         self.assertNotIn("verify", st)
+
+    @patch.object(bailian, "queries", return_value=["[0.1]"])
+    @patch.object(bailian, "generate", side_effect=bailian.ServiceError("上游故障"))
+    @patch("src.rag.api.Search", return_value=fake_search(**ROWS))
+    def test_ask_upstream_failure_without_debug_keeps_detail(self, search_cls, generate, queries):
+        # debug=false 响应与现状完全一致：503 保持 {"detail": …}，无 pipeline。
+        with self.assertRaises(HTTPException) as ctx:
+            ask(Question(question=Q))
+        self.assertEqual(ctx.exception.status_code, 503)
+        self.assertEqual(ctx.exception.detail, "模型服务或向量索引暂不可用，请联系管理员检查配置。")
 
 
 if __name__ == "__main__":
