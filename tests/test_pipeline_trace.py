@@ -189,9 +189,24 @@ class ContextGenerateTests(unittest.TestCase):
         self.assertEqual(len(st["dropped"]), 1)
         self.assertEqual(st["dropped"][0]["reason"], "budget")
         self.assertEqual(st["dropped"][0]["key"], "600519-2025-42")
+        # dropped 同样携带报告元数据，前端才能对丢块复用预览弹窗。
+        self.assertEqual((st["dropped"][0]["code"], st["dropped"][0]["name"], st["dropped"][0]["year"]),
+                         ("600519", "贵州茅台", 2025))
+        self.assertEqual((st["dropped"][0]["title"], st["dropped"][0]["pages"]),
+                         ("2025 年度可持续发展报告", 48))
         self.assertEqual(st["dropped"][0]["text"], expanded[1].document[:200])
         self.assertGreater(st["tokens_estimate"], 0)
         self.assertEqual(len(packed), 1)
+
+    def test_context_no_break_still_records_empty_dropped(self):
+        # 未触发预算截断时 dropped 也必须存在且为空：阶段 schema 保持一致。
+        s = fake_search(parents=[(7, [[41, "第一段：废水资源回用。" * 10], [42, "第二段：排放监测。" * 10]])])
+        hit = Chunk("600519", "贵州茅台", 2025, 41, "环境", "子块", 7)
+        t = PipelineTrace()
+        context(s, [hit], trace=t)
+        st = t.to_dict()["stages"]["context"]
+        self.assertEqual(len(st["blocks"]), 2)
+        self.assertEqual(st["dropped"], [])
 
     @patch.object(bailian, "generate", return_value={"facts": []})
     def test_context_stage_baseline_blocks(self, generate):
@@ -200,8 +215,11 @@ class ContextGenerateTests(unittest.TestCase):
         t = PipelineTrace()
         grounded("贵州茅台2025年怎么处理副产物？", [c], s, ({"600519"}, {2025}), trace=t)
         st = t.to_dict()["stages"]["context"]
+        # 块携带报告元数据，前端才能复用预览弹窗跳原页。
         self.assertEqual(st["blocks"], [{"key": c.key, "report_id": 1, "page": 41,
-                                         "section": "环境", "text": c.document}])
+                                         "section": "环境", "text": c.document,
+                                         "code": "600519", "name": "贵州茅台", "year": 2025,
+                                         "title": "2025 年度可持续发展报告", "pages": 48}])
         self.assertEqual(st["dropped"], [])
         self.assertEqual(st["tokens_estimate"], 0)  # baseline 无预算截断
 

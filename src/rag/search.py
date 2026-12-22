@@ -247,6 +247,14 @@ quote只摘取支持回答的连续短语，逐字复制10至35字。每条claim
 每家公司每年最多两条，合计最多六条。没有直接证据或前提不成立时只返回 {"facts":[]}。"""
 
 
+def _trace_block(search, c):
+    """面板最终块条目：附带报告元数据，前端才能复用预览弹窗跳转 PDF 原页。"""
+    r = search.reports[(c.code, c.year)]
+    return {"key": c.key, "report_id": r["id"], "page": c.page, "section": c.section,
+            "text": c.document, "code": c.code, "name": c.name, "year": c.year,
+            "title": r["title"], "pages": r["pages"]}
+
+
 def context(search, hits, trace=None):
     """子块只决定父块的排序。展开后按原页提供独立来源，保留物理页边界。"""
     import tiktoken
@@ -264,7 +272,7 @@ def context(search, hits, trace=None):
             ordered = sorted(rows.get(pid, []), key=lambda x: x[0] != hit.page)
             passages.extend(Chunk(hit.code, hit.name, hit.year, page, hit.section, text, pid)
                             for page, text in ordered)
-    packed, sources, size = [], {}, 0
+    packed, sources, size, dropped = [], {}, 0, []
     for i, c in enumerate(passages):
         key = c.key if c.key not in sources else f"{c.key}#{len(sources)+1}"
         item = {"source": key, "text": c.document}
@@ -273,19 +281,15 @@ def context(search, hits, trace=None):
         if count > PROTOCOL["context_tokens"]:
             if trace:
                 # 预算截断：断点起的块本次都不会送入模型，如实记录（含断点块本身）。
-                trace.set("context", dropped=[{"key": x.key, "report_id": search.reports[(x.code, x.year)]["id"],
-                                               "page": x.page, "section": x.section,
-                                               "text": x.document[:200], "reason": "budget"}
-                                              for x in passages[i:]])
+                dropped = [{**_trace_block(search, x), "text": x.document[:200], "reason": "budget"}
+                           for x in passages[i:]]
             break
         packed.append(item)
         sources[key] = c
         size = count
     if trace:
-        trace.set("context", blocks=[{"key": key, "report_id": search.reports[(c.code, c.year)]["id"],
-                                      "page": c.page, "section": c.section, "text": c.document}
-                                     for key, c in sources.items()],
-                  tokens_estimate=size)
+        trace.set("context", blocks=[_trace_block(search, c) for c in sources.values()],
+                  dropped=dropped, tokens_estimate=size)
     return packed, sources, size
 
 
@@ -297,9 +301,7 @@ def grounded(question, hits, search, filters, prepared=None, trace=None):
             prepared = ([{"source": c.key, "text": c.document} for c in hits],
                         {c.key: c for c in hits}, 0)
         if trace:
-            trace.set("context", blocks=[{"key": c.key, "report_id": search.reports[(c.code, c.year)]["id"],
-                                          "page": c.page, "section": c.section, "text": c.document}
-                                         for c in hits],
+            trace.set("context", blocks=[_trace_block(search, c) for c in hits],
                       dropped=[], tokens_estimate=0)
     if prepared is not None:
         evidence, sources, size = prepared

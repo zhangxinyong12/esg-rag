@@ -1,8 +1,8 @@
 'use client'
 import {useEffect, useRef, useState} from 'react'
-import {ArrowUp, ArrowUpRight, BookOpen, Building2, CalendarDays, Check, ChevronDown, FileSearch, GitCompareArrows, History, Layers, LoaderCircle, Search, Sparkles, X} from 'lucide-react'
-import {Answer, Company, Fact, request} from '@/lib/client'
-import {Header, Preview} from './parts'
+import {ArrowUp, ArrowUpRight, BookOpen, Building2, CalendarDays, Check, ChevronDown, FileSearch, GitCompareArrows, History, Layers, LoaderCircle, Search, Sparkles, Waypoints, X} from 'lucide-react'
+import {Answer, ApiError, Company, Fact, Pipeline, request} from '@/lib/client'
+import {Header, PipelinePanel, Preview} from './parts'
 
 const examples = [
   {title:'单家公司', icon:Building2, text:'贵州茅台2025年怎样利用酿酒副产物开发可降解包装材料？', need:{codes:['600519'], years:[2025]}},
@@ -61,10 +61,12 @@ export default function Home(){
   const [companies,setCompanies]=useState<string[]>([])
   const [years,setYears]=useState<string[]>([])
   const [rerank,setRerank]=useState(false)
+  const [showPanel,setShowPanel]=useState(true)
   const [value,setValue]=useState('')
   const [loading,setLoading]=useState(false)
   const [error,setError]=useState('')
   const [answer,setAnswer]=useState<Answer>()
+  const [failurePipeline,setFailurePipeline]=useState<Pipeline>()
   const [question,setQuestion]=useState('')
   const [selected,setSelected]=useState<Fact>()
   const input=useRef<HTMLTextAreaElement>(null)
@@ -79,12 +81,26 @@ export default function Home(){
   async function ask(q:string,example=false){
     if(!q.trim() || loading || !count)return
     if(example){setCompanies([]);setYears([]);setValue(q)}
-    setQuestion(q.trim());setLoading(true);setError('');setAnswer(undefined)
+    setQuestion(q.trim());setLoading(true);setError('');setAnswer(undefined);setFailurePipeline(undefined)
     try{
-      setAnswer(await request<Answer>('ask','POST',{question:q.trim(),rerank,
+      // 面板开启时带 debug:true；debug 只增不改，答案内容与不带面板时一致。
+      setAnswer(await request<Answer>('ask','POST',{question:q.trim(),rerank,debug:showPanel,
         companies:example?[]:companies,years:example?[]:years.map(Number)}))
-    }catch(e){setError((e as Error).message)}
+    }catch(e){
+      // 503 等失败响应携带已完成阶段的部分过程，错误态也渲染面板。
+      if(e instanceof ApiError && e.pipeline) setFailurePipeline(e.pipeline)
+      setError((e as Error).message)
+    }
     finally{setLoading(false)}
+  }
+  const pipeline = answer?.pipeline ?? failurePipeline
+  // 面板块跳原页：复用预览弹窗，报告元数据取自 context 块自带字段。
+  function openPage(reportId:number, page:number){
+    const b = pipeline?.stages.context?.blocks?.find(x=>x.report_id===reportId)
+      ?? pipeline?.stages.context?.dropped?.find(x=>x.report_id===reportId)
+    if(!b)return
+    setSelected({id:String(reportId), code:b.code, name:b.name, year:b.year, title:b.title,
+      pages:b.pages, page, section:b.section, claim:'', quote:''})
   }
   function reset(){
     setValue('');setQuestion('');setAnswer(undefined);setError('');input.current?.focus()
@@ -122,7 +138,11 @@ export default function Home(){
         </section>}
         {compact && <section className="results" aria-live="polite">
           <div className="between"><h2><BookOpen/>研究回答</h2>
-            <button disabled={loading} onClick={reset}><X/>新问题</button></div>
+            <div className="between">
+              <button className={'rank'+(showPanel?' active':'')} title="展示检索、重排、提示词与引用校验的全过程"
+                aria-pressed={showPanel} onClick={()=>setShowPanel(!showPanel)}><Waypoints/>全过程</button>
+              <button disabled={loading} onClick={reset}><X/>新问题</button>
+            </div></div>
           <p className="asked">{question}</p>
           {loading && <div className="notice" role="status"><LoaderCircle className="spin"/>正在检索报告并核对引文…</div>}
           {error && <div role="alert" className="notice error">{error}</div>}
@@ -135,6 +155,7 @@ export default function Home(){
             </button>
           </article>)}
           {answer?.message && <div className="notice">{answer.message}</div>}
+          {pipeline && showPanel && <PipelinePanel pipeline={pipeline} onOpenPage={openPage}/>}
         </section>}
         <footer><BookOpen/>回答仅依据已启用的报告生成，重要信息请核对 PDF 原页。</footer>
       </div>

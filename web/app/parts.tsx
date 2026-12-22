@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, BookOpenText, ChevronLeft, ChevronRight, ExternalLink, LogOut, Settings2, X, ZoomIn, ZoomOut } from 'lucide-react'
-import { Report, request } from '@/lib/client'
+import { Pipeline, Report, request } from '@/lib/client'
 
 export function Header({admin=false, login=false}:{admin?:boolean; login?:boolean}) {
   const [error,setError]=useState('')
@@ -52,4 +52,102 @@ export function Preview({report, initial, close}:{report:Report;initial:number;c
           hidden={state==='loading'} onLoad={()=>setState('ready')} onError={()=>setState('error')}/>}
     </div>
   </dialog>
+}
+
+// 问答全过程面板：按 8 步折叠展示 /ask debug 响应中的中间产物；只读，不影响检索与生成。
+const ms = (st:{ms?:number}) => st.ms==null ? '' : ` · ${Math.round(st.ms)} ms`
+const score = (v:number|null|undefined) => v==null ? '—' : v.toFixed(4)
+
+export function PipelinePanel({pipeline, onOpenPage}:{pipeline:Pipeline; onOpenPage:(reportId:number, page:number)=>void}){
+  const s = pipeline.stages
+  const arrow = (c:{rank_fusion:number; rank_rerank:number}) =>
+    c.rank_rerank < c.rank_fusion ? '↑' : c.rank_rerank > c.rank_fusion ? '↓' : '—'
+  const recalled = new Map((s.recall?.candidates ?? []).map(c=>[c.key, c]))
+  const label = (key:string) => { const r = recalled.get(key)
+    return r ? `${r.name}（${r.code}）${r.year} 年 · 第 ${r.page} 页 · ${r.section}` : key }
+  return <section className="pipeline" aria-label="问答全过程">
+    <p className="hint">本页展示这次问答的真实中间过程，仅供理解与核查；刷新后不保留。</p>
+    {s.scope && <details>
+      <summary>① 范围解析 · {s.scope.companies?.length ?? 0} 家公司 × {s.scope.years?.length ?? 0} 个年度{ms(s.scope)}</summary>
+      <div className="rows">
+        {s.scope.error ? <p className="fail">{s.scope.error}</p> :
+          <p className="row">{(s.scope.companies ?? []).join('、') || '全部样本'} · {(s.scope.years ?? []).join('、')} 年</p>}
+        {s.scope.basis && <p className="row muted">{s.scope.basis.params ? '范围来自筛选参数；' : '范围来自问题识别：'}{[
+          [...s.scope.basis.names, ...s.scope.basis.codes].join('、') || '未命中公司',
+          `年度 ${s.scope.basis.years.join('、') || '未命中'}`,
+          s.scope.basis.ranges.length ? `区间 ${s.scope.basis.ranges.map(r=>r.join('–')).join('、')}` : '',
+        ].filter(Boolean).join('；')}</p>}
+      </div>
+    </details>}
+    {s.embed && <details>
+      <summary>② 查询嵌入 · {s.embed.model}{s.embed.cached && <span className="badge">缓存</span>}{ms(s.embed)}</summary>
+      <div className="rows"><p className="row">嵌入模型 {s.embed.model}；{s.embed.cached ? '问题向量取自缓存，未调用嵌入接口。' : '本次调用了嵌入接口。'}</p></div>
+    </details>}
+    {s.recall && <details>
+      <summary>③ 召回融合 · {s.recall.total ?? 0} 条候选{ms(s.recall)}</summary>
+      <div className="rows">
+        <p className="row muted">BM25 与稠密分数为原始值（稠密为距离，越小越近），RRF 为融合值，均保留 4 位小数；同页多块只保留融合序首位。</p>
+        {(s.recall.candidates ?? []).map(c=><div className="row" key={c.key}>
+          <b>{c.name}（{c.code}）{c.year} 年 · 第 {c.page} 页 · {c.section}</b>
+          <span>bm25 {score(c.scores.bm25)} · dense {score(c.scores.dense)} · rrf {score(c.scores.rrf)}</span>
+          <p>{c.text}</p>
+        </div>)}
+        {!(s.recall.candidates ?? []).length && <p className="row">召回为空。</p>}
+      </div>
+    </details>}
+    {s.rerank && <details>
+      <summary>④ 重排 · {s.rerank.enabled ? (s.rerank.model ?? '') + (s.rerank.cached ? ' · 缓存' : '') : '未启用'}{s.rerank.enabled && ms(s.rerank)}</summary>
+      {s.rerank.enabled ? <div className="rows">
+        <p className="row muted">↑↓ 以重排相对融合进入序为基准；重排全局序再按公司×年度分组交错后送入上下文。</p>
+        {(s.rerank.candidates ?? []).map(c=><div className="row" key={c.key}>
+          <b>{label(c.key)}</b>
+          <span>重排分 {score(c.rerank_score)} · 融合进入序第 {c.rank_fusion} → 重排全局序第 {c.rank_rerank} {arrow(c)}</span>
+        </div>)}
+      </div> : <div className="rows"><p className="row muted">未启用重排：候选按融合序直接进入上下文组装。</p></div>}
+    </details>}
+    {s.context && <details>
+      <summary>⑤ 上下文组装 · 送入 {(s.context.blocks ?? []).length} 块{s.context.dropped?.length ? ` · 预算丢弃 ${(s.context.dropped).length} 块` : ''}{ms(s.context)}</summary>
+      <div className="rows">
+        <p className="row muted">约 {s.context.tokens_estimate ?? '—'} tokens；点击块可展开全文。</p>
+        {(s.context.blocks ?? []).map(b=><details className="row" key={b.key}>
+          <summary>{b.name} {b.year} 年 · 第 {b.page} 页 · {b.section}</summary>
+          <pre>{b.text}</pre>
+          <div className="acts"><button onClick={()=>onOpenPage(b.report_id, b.page)}>看原页</button></div>
+        </details>)}
+        {(s.context.dropped ?? []).map(b=><div className="row" key={b.key}>
+          <b>{b.name} {b.year} 年 · 第 {b.page} 页 · {b.section}</b><span className="muted"> · 超出 token 预算被丢弃（{b.reason}）</span>
+          <p>{b.text}</p>
+          <div className="acts"><button onClick={()=>onOpenPage(b.report_id, b.page)}>看原页</button></div>
+        </div>)}
+        {!(s.context.blocks ?? []).length && <p className="row">没有块进入提示词。</p>}
+      </div>
+    </details>}
+    {s.prompt && <details>
+      <summary>⑥ 提示词{ms(s.prompt)}</summary>
+      <div className="rows">
+        <p className="row muted">system</p><pre>{s.prompt.system}</pre>
+        <p className="row muted">user（问题与片段）</p><pre>{s.prompt.user}</pre>
+      </div>
+    </details>}
+    {s.generate && <details>
+      <summary>⑦ 生成 · {s.generate.model}{s.generate.cached && <span className="badge">缓存</span>}{ms(s.generate)}</summary>
+      <div className="rows">
+        <p className="row">{s.generate.usage ? `本次用量 ${s.generate.usage.total} tokens（输出 ${s.generate.usage.output}）` :
+          s.generate.cached ? '缓存命中，无本次用量' : '用量未知'}</p>
+        {s.generate.raw != null && <details className="row"><summary>原始返回 JSON</summary><pre>{s.generate.raw}</pre></details>}
+        {s.generate.facts != null && <details className="row"><summary>解析得到 {Array.isArray(s.generate.facts) ? s.generate.facts.length : 0} 条 facts</summary>
+          <pre>{JSON.stringify(s.generate.facts, null, 2)}</pre></details>}
+      </div>
+    </details>}
+    {s.verify && <details>
+      <summary>⑧ 引用校验 · {(s.verify.facts ?? []).length} 条{ms(s.verify)}</summary>
+      <div className="rows">
+        <p className="row muted">逐字比对针对片段原文；原页复核查证引文确出自该物理页；未展示的条目已被校验剔除。</p>
+        {(s.verify.facts ?? []).map((f,i)=><div className="row" key={i}>
+          <b>{f.key ?? '（来源缺失）'}</b>
+          <span>逐字 {f.quote_ok ? '✓' : '✗'} · 原页 {f.page_ok==null ? '未复核' : f.page_ok ? '✓' : '✗'} · {f.shown ? '已展示' : '未展示'}</span>
+        </div>)}
+      </div>
+    </details>}
+  </section>
 }

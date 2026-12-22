@@ -195,3 +195,26 @@ dt{min-width:96px}
 }
 @media(max-width:380px){.brand span{display:none}.toolbar .rank svg{display:none}.filter,.rank{font-size:12px;padding:0 5px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* 问答全过程面板：复用卡片观感，details 原生折叠，默认全部收起 */
+.pipeline{margin:18px auto 0}
+.pipeline .hint{font-size:13px;color:#6d857d;margin:0 2px 10px}
+.pipeline>details{background:white;border:1px solid var(--border);border-radius:16px;margin:10px auto;padding:0 22px;overflow-wrap:anywhere}
+.pipeline summary{cursor:pointer;padding:15px 0;font-size:14px;color:#344d46}
+.pipeline summary::-webkit-details-marker{display:none}
+.pipeline summary::before{content:'▸';color:#91aca1;margin-right:9px}
+.pipeline details[open]>summary::before{content:'▾'}
+.pipeline .rows{display:grid;gap:10px;padding:1px 0 16px}
+.pipeline .row{font-size:13px;line-height:1.75;color:#40554f}
+.pipeline .row b{display:block;color:#25463e;font-weight:600}
+.pipeline .row>span{display:block;color:#5d776f}
+.pipeline .row p{margin-top:4px;color:#5d776f}
+.pipeline .muted{color:#6d857d}
+.pipeline .fail{color:#a1492a}
+.pipeline pre{white-space:pre-wrap;font-size:12px;line-height:1.6;background:#f2f7f4;border-radius:10px;padding:12px;margin-top:6px}
+.pipeline .badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:9px;background:var(--tint);color:var(--green);font-size:12px}
+.pipeline .acts{margin-top:8px}
+.pipeline .acts button{color:var(--green);font-size:13px}
+.pipeline .row[open]>summary{color:var(--green)}
+.pipeline .row>summary{padding:5px 0;cursor:pointer}
+@media(max-width:640px){.pipeline>details{padding:0 15px}}

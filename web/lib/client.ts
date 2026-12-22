@@ -1,7 +1,41 @@
 export type Company = {code:string; name:string; years:number[]}
 export type Report = {id:string; code:string; name:string; year:number; title:string; pages:number}
 export type Fact = Report & {page:number; section:string; claim:string; quote:string}
-export type Answer = {facts:Fact[]; message:string}
+export type Answer = {facts:Fact[]; message:string; pipeline?:Pipeline}
+
+// 问答全过程（debug=true 时 /ask 响应携带）。字段与 src/rag/pipeline_trace.py 一致；
+// 503 部分过程下阶段可能只有 ms，故各字段均可缺省。
+export type Scores = {bm25:number|null; dense:number|null; rrf:number}
+export type Recalled = {key:string; report_id:number; name:string; code:string; year:number; page:number; section:string; scores:Scores; text:string}
+export type Reranked = {key:string; rerank_score:number|null; rank_fusion:number; rank_rerank:number}
+export type ContextBlock = {key:string; report_id:number; page:number; section:string; text:string; code:string; name:string; year:number; title:string; pages:number}
+export type DroppedBlock = {key:string; report_id:number; page:number; section:string; text:string; code:string; name:string; year:number; title:string; pages:number; reason:string}
+export type Verified = {key:string|null; quote_ok:boolean; page_ok:boolean|null; shown:boolean}
+export type ScopeStage = {companies?:string[]; years?:number[]; basis?:{params:boolean; names:string[]; codes:string[]; years:number[]; ranges:[string,string][]}; error?:string; ms?:number}
+export type EmbedStage = {model?:string; cached?:boolean; ms?:number}
+export type RecallStage = {candidates?:Recalled[]; total?:number; ms?:number}
+export type RerankStage = {enabled?:boolean; model?:string; cached?:boolean; candidates?:Reranked[]; ms?:number}
+export type ContextStage = {blocks?:ContextBlock[]; dropped?:DroppedBlock[]; tokens_estimate?:number; ms?:number}
+export type PromptStage = {system?:string; user?:string; ms?:number}
+export type GenerateStage = {model?:string; cached?:boolean; raw?:string|null; facts?:unknown; usage?:{total:number; output:number}|null; ms?:number}
+export type VerifyStage = {facts?:Verified[]; ms?:number}
+export type Pipeline = {version:number; stages:{
+  scope?:ScopeStage
+  embed?:EmbedStage
+  recall?:RecallStage
+  rerank?:RerankStage
+  context?:ContextStage
+  prompt?:PromptStage
+  generate?:GenerateStage
+  verify?:VerifyStage
+}}
+
+// 503 等失败响应可携带部分 pipeline，错误态也能渲染全过程面板。
+export class ApiError extends Error {
+  pipeline?: Pipeline
+  constructor(message:string, pipeline?:Pipeline){ super(message); this.pipeline = pipeline }
+}
+
 export type Entry = Report & {blocks:number; vectors:number; indexed:number; enabled:boolean; citations:number[]}
 export type Dashboard = {
   reports:Entry[]
@@ -20,6 +54,6 @@ export async function request<T>(path:string, method='GET', data?:unknown):Promi
   }
   if (r.status === 401 && path !== 'session') window.location.replace('/admin/login')
   const result = await r.json().catch(()=>null)
-  if (!r.ok || !result) throw new Error(result?.detail || '请求未完成，请稍后重试。')
+  if (!r.ok || !result) throw new ApiError(result?.detail || result?.message || '请求未完成，请稍后重试。', result?.pipeline)
   return result
 }
