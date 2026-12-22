@@ -48,11 +48,11 @@ docker compose run --rm --no-deps fetch --code 000157 --year 2022
 docker compose run --rm --no-deps jobs build --code 000157 --year 2022
 docker compose run --rm --no-deps jobs embed
 
-# 5. 提问（CLI 或打开 http://127.0.0.1:3000/）
+# 5. 提问（CLI 或打开 http://127.0.0.1:3000/qa）
 docker compose run --rm --no-deps jobs ask "中联重科2022年如何监测三废、治理危废库的废气？"
 ```
 
-Web 回答中的引用按钮会打开对应 PDF 物理页预览。空库或只有 1 份报告时，首页示例会按实际收录范围展示。
+Web 回答中的引用按钮会打开对应 PDF 物理页预览。空库或只有 1 份报告时，问答页示例会按实际收录范围展示。
 
 需要管理后台（停启用报告、用量与缓存面板）时，签发一次性登录码并粘贴到 `http://127.0.0.1:3000/admin` 登录页：
 
@@ -88,8 +88,17 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 | `MINERU_API_TOKEN` | 否 | MinerU 官方精准解析 | [mineru.net API 管理页](https://mineru.net/apiManage/docs) | `eyJ…` |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | 否 | 本机 Langfuse 项目密钥，仅 sync 服务消费 | 自托管实例项目设置，见 [docs/LANGFUSE.md](docs/LANGFUSE.md) | `pk-lf-…` / `sk-lf-…` |
 | `LANGFUSE_DOCKER_HOST` | 否 | 容器内访问 Langfuse 的地址（默认本机回环映射） | 自定 | `http://host.docker.internal:3001` |
+| `SITE_URL` | 否 | 对外访问地址（默认 `http://127.0.0.1:3000`），决定 sitemap/robots/OG 绝对地址 | 自定 | `https://esg.example.com` |
 
 安全约定：`.env` 与 `.rag/` 已在 `.gitignore` 与 `.dockerignore` 中排除，绝不提交或进入镜像；一次性登录码、访问令牌与完整配置不要粘贴到工单或聊天。多实例隔离见 [RAG.md](RAG.md) 的备份与恢复章节。
+
+## 站点结构与 SEO
+
+- `/`：公共落地页（静态生成），含 title/description/keywords/OG 元数据与 WebSite/WebApplication JSON-LD；内容区块覆盖产品定位、功能亮点、收录范围、公司覆盖列表与常见问题，「进入问答系统」按钮进入 `/qa`。
+- `/qa`：问答应用（含「查看全过程」面板），全站公开可访问。
+- `/sitemap.xml` 与 `/robots.txt`：公开页（`/`、`/qa`）列入 sitemap；robots 允许全部抓取，仅 `Disallow /api` 同源代理。
+- 关键词体系：核心词维护在 [web/lib/seo.ts](web/lib/seo.ts)；公司名×年度长尾词由 `web/scripts/generate-companies.mjs` 从 [data/metadata](data/metadata) 真实元数据交叉生成，人类可读清单见 [docs/SEO-KEYWORDS.md](docs/SEO-KEYWORDS.md)（当前 2233 条：核心词 34、公司词 1184、公司×年度词 1015）。
+- 公司覆盖清单 `web/lib/companies.generated.ts` 在 `npm run build` 时（prebuild 钩子）自动从元数据再生成；元数据更新后重新构建并提交该文件即可。Docker 镜像构建上下文不含 `data/`，此时沿用仓库中已提交的清单。
 
 ## 费用与数据范围
 
@@ -126,6 +135,7 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 | [RAG.md](RAG.md) | 部署、导入、两种切片、评测与指标、备份恢复、运维与故障排查的完整操作手册 |
 | [docs/LANGFUSE.md](docs/LANGFUSE.md) | 复用或自托管 Langfuse、创建项目密钥、同步与回读验证、401/连接失败排查 |
 | [docs/CRAWLER.md](docs/CRAWLER.md) | 公告检索与 PDF 采集工具（独立使用，非问答必需） |
+| [docs/SEO-KEYWORDS.md](docs/SEO-KEYWORDS.md) | SEO 关键词清单（核心词与公司×年度长尾词，由元数据自动生成） |
 
 ## 已知限制
 
