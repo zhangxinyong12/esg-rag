@@ -12,11 +12,23 @@ export function Header({admin=false, login=false}:{admin?:boolean; login?:boolea
   return <header className="mast"><div>
     <a className="brand" href="/"><svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true">
       <rect width="40" height="40" rx="12" fill="#11594d"/><path d="M6 12C13 10 17 16 19 24V32C15 26 11 25 6 25Z" fill="#b9dc92"/><path d="M34 7C22 8 17 19 21 32C24 23 36 24 34 7Z" fill="#fcfff4"/>
-    </svg>青屿 <span>ESG 研究台</span></a>
+    </svg>ESG <span>研究台</span></a>
     <nav>{admin || login ? <a href="/qa"><BookOpenText/>研究问答</a> :
       <a href="/admin"><Settings2/>管理后台<ArrowUpRight size={14}/></a>}
       {admin && <button onClick={logout}><LogOut/>{error || '退出'}</button>}</nav>
   </div></header>
+}
+
+// 全站页脚：左侧中性版权行（note 为问答页的数据提示），右侧两个外链。
+export function SiteFooter({note}:{note?:string}){
+  return <footer className="site-footer"><div className="foot-left">
+    <span>© 2026 ESG 研究台 · 数据基于公开披露的上市公司 ESG 报告</span>
+    {note && <p>{note}</p>}
+  </div>
+  <nav>
+    <a href="https://github.com/zhangxinyong12" target="_blank" rel="noopener noreferrer">GitHub<ArrowUpRight size={13}/></a>
+    <a href="https://github.com/zhangxinyong12/esg-rag" target="_blank" rel="noopener noreferrer">项目仓库<ArrowUpRight size={13}/></a>
+  </nav></footer>
 }
 
 export function Preview({report, initial, close}:{report:Report;initial:number;close:()=>void}){

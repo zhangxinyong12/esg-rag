@@ -1,6 +1,6 @@
 // 站点级 SEO 常量：落地页元数据、JSON-LD 与 sitemap/robots 共用。
 // 公司名×年份长尾词由 web/scripts/generate-companies.mjs 从真实元数据生成，输出到 docs/SEO-KEYWORDS.md。
-export const SITE_NAME = '青屿 ESG 研究台'
+export const SITE_NAME = 'ESG 研究台'
 export const SITE_TAGLINE = 'A股上市公司 ESG 报告智能问答与检索平台'
 // 口径与 lib/whitelist.generated.ts 保持一致：真实可查询范围仅 20 家公司 · 80 份报告 · 2022—2025 年度。
 export const SITE_DESC =

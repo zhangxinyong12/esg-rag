@@ -246,8 +246,13 @@ dt{min-width:96px}
 .landing .faq>div{background:white;border:1px solid var(--border);border-radius:16px;padding:18px 24px;margin-bottom:12px}
 .landing .faq h3{font-size:15px;margin-bottom:6px}
 .landing .faq p{color:#5d776f;font-size:14px;line-height:1.85}
-.landing footer{justify-content:center;margin-top:clamp(46px,8vh,85px);padding-bottom:36px;color:#6b7f78}
-.landing footer svg{width:16px}
+.site-footer{justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;width:min(1312px,91%);margin:clamp(46px,8vh,85px) auto 0;padding:16px 0 26px;border-top:1px solid var(--border);color:#6b7f78}
+.site-footer .foot-left{display:flex;flex-direction:column;gap:3px}
+.site-footer .foot-left p{margin:0}
+.site-footer nav{gap:18px}
+.site-footer a{gap:5px}
+.site-footer svg{width:14px}
+@media(max-width:650px){.site-footer{flex-direction:column}}
 @media(max-width:650px){
  .landing section{width:92%}
  .landing .hero h1{font-size:30px}

@@ -2,7 +2,7 @@ import type {Metadata} from 'next'
 import {FileSearch, GitCompareArrows, Waypoints, BookOpenText} from 'lucide-react'
 import {WHITELIST} from '@/lib/whitelist.generated'
 import {CORE_KEYWORDS, SITE_DESC, SITE_NAME, SITE_TAGLINE, SITE_URL} from '@/lib/seo'
-import {Header} from './parts'
+import {Header, SiteFooter} from './parts'
 
 // 公司覆盖统计由生成的白名单清单推导，对外口径始终等于真实可查询范围（20 家 · 80 份）。
 const companyCount = WHITELIST.length
@@ -88,7 +88,7 @@ export default function Landing(){
         <h2>常见问题</h2>
         {faqs.map(item=><div key={item.q}><h3>{item.q}</h3><p>{item.a}</p></div>)}
       </section>
-      <footer><BookOpenText/>回答仅依据已启用的报告生成，重要信息请核对 PDF 原页。</footer>
+      <SiteFooter/>
     </main>
     <script type="application/ld+json" dangerouslySetInnerHTML={{__html: JSON.stringify(jsonLd)}}/>
   </>

@@ -2,7 +2,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {ArrowUp, ArrowUpRight, BookOpen, Building2, CalendarDays, Check, ChevronDown, FileSearch, GitCompareArrows, History, Layers, LoaderCircle, Search, Sparkles, Waypoints, X} from 'lucide-react'
 import {Answer, ApiError, Company, Fact, Pipeline, request} from '@/lib/client'
-import {Header, PipelinePanel, Preview} from '../parts'
+import {Header, PipelinePanel, Preview, SiteFooter} from '../parts'
 
 const examples = [
   {title:'单家公司', icon:Building2, text:'贵州茅台2025年怎样利用酿酒副产物开发可降解包装材料？', need:{codes:['600519'], years:[2025]}},
@@ -157,8 +157,8 @@ export default function Home(){
           {answer?.message && <div className="notice">{answer.message}</div>}
           {pipeline && showPanel && <PipelinePanel pipeline={pipeline} onOpenPage={openPage}/>}
         </section>}
-        <footer><BookOpen/>回答仅依据已启用的报告生成，重要信息请核对 PDF 原页。</footer>
       </div>
+      <SiteFooter note="回答仅依据已启用的报告生成，重要信息请核对 PDF 原页。"/>
     </main>
     {selected && <Preview report={selected} initial={selected.page} close={()=>setSelected(undefined)}/>}
   </>
