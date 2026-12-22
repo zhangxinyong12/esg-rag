@@ -6,5 +6,7 @@
 !app/**
 !lib/
 !lib/**
+!scripts/
+!scripts/**
 !public/
 !public/**

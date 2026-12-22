@@ -26,16 +26,23 @@ const CORE_KEYWORDS = [
 const readCsv = file => fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).slice(1).map(line => line.split(','))
 
 // —— 真实可查询口径：白名单圈定的公司 × rag80 登记的报告年度 ——
+// Docker 构建上下文没有 data/，文件缺失时保留已提交清单并退出，绝不让 prebuild 失败。
+const whitelistFile = path.join(repoRoot, 'data', 'whitelist', '000300.csv')
+const rag80File = path.join(repoRoot, 'data', 'rag80.csv')
+if (!fs.existsSync(whitelistFile) || !fs.existsSync(rag80File)) {
+  console.log('[seo] 未找到 data/whitelist/000300.csv 或 data/rag80.csv（如 Docker 构建上下文），保留已提交的生成清单。')
+  process.exit(0)
+}
 const whitelist = new Map(
-  readCsv(path.join(repoRoot, 'data', 'whitelist', '000300.csv')).map(([code, name]) => [code, {code, name, years: new Set()}]))
-for (const [code, , year] of readCsv(path.join(repoRoot, 'data', 'rag80.csv'))) {
+  readCsv(whitelistFile).map(([code, name]) => [code, {code, name, years: new Set()}]))
+for (const [code, , year] of readCsv(rag80File)) {
   const entry = whitelist.get(code)
   const y = Number(year)
   if (entry && y) entry.years.add(y)
 }
 
 if (!whitelist.size) {
-  console.log('[seo] 未找到 data/whitelist/000300.csv（如 Docker 构建上下文），保留已提交的生成清单。')
+  console.log('[seo] 白名单与报告清单交集为空，保留已提交的生成清单。')
   process.exit(0)
 }
 
