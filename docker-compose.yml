@@ -71,6 +71,7 @@ services:
     networks: [database, frontend]
     environment:
       ESG_DB_ROLE: app
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       <<: *bailian
     volumes:
       - ${ESG_HOME:-./.rag/stack}/keys/app:/run/db:ro

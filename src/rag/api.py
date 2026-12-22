@@ -2,6 +2,8 @@
 import hashlib
 import io
 import logging
+import os
+import secrets
 import threading
 from contextlib import closing, contextmanager
 
@@ -55,7 +57,10 @@ class Question(Input):
 
 
 class Login(Input):
-    code: str = Field(min_length=1, max_length=128)
+    # password 为 ADMIN_PASSWORD 固定密码（页面唯一入口）；code 为应急一次性码（兼容保留）。
+    # 两字段均可缺省；全部无效时由 /session 统一返回 401，不区分错因。
+    code: str = Field(default="", max_length=128)
+    password: str = Field(default="", max_length=128)
 
 
 class Change(Input):
@@ -85,10 +90,20 @@ def health():
 
 @app.post("/session")
 def login(body: Login, response: Response):
-    with connect() as db:
-        token = admin.exchange(db, body.code)
+    # 固定密码（ADMIN_PASSWORD）为主通道，一次性码保留为应急手段，两者签发同一 8 小时会话；
+    # 应急码可粘贴进页面同一个密码框（密码路径未命中时转一次性码路径）。
+    # 任何失败——密码错、码无效、环境未配置、凭据为空——统一返回同一错误，不向调用方区分。
+    fixed = os.environ.get("ADMIN_PASSWORD") or ""
+    credential = body.password or body.code
+    token = None
+    if fixed and credential and secrets.compare_digest(credential.encode("utf-8"), fixed.encode("utf-8")):
+        with connect() as db, db.transaction():
+            token = admin.grant(db)
+    if token is None and credential:
+        with connect() as db:
+            token = admin.exchange(db, credential)
     if not token:
-        raise HTTPException(401, "登录码已使用、过期或输入有误。")
+        raise HTTPException(401, "登录凭据有误或已过期，请重试。")
     response.set_cookie(admin.COOKIE, token, max_age=28800, httponly=True, samesite="strict")
     return {"ok": True}
 

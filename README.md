@@ -54,14 +54,14 @@ docker compose run --rm --no-deps jobs ask "中联重科2022年如何监测三�
 
 Web 回答中的引用按钮会打开对应 PDF 物理页预览。空库或只有 1 份报告时，问答页示例会按实际收录范围展示。
 
-需要管理后台（停启用报告、用量与缓存面板）时，签发一次性登录码并粘贴到 `http://127.0.0.1:3000/admin` 登录页：
+需要管理后台（停启用报告、用量与缓存面板）时，在 `.env` 中设置 `ADMIN_PASSWORD`（经 compose 注入 api 服务），在 `http://127.0.0.1:3000/admin` 用该密码登录；会话为 HttpOnly、SameSite=Strict Cookie，8 小时失效。应急通道：密码未配置或需要临时授权时，可在服务器生成一次性登录码（10 分钟有效，粘贴到登录页同一个密码框即可，该命令只出现在本文档、不出现在页面）：
 
 ```bash
-docker compose exec -T api python -m src.rag.admin     # 输出一次性登录码，10 分钟有效
+docker compose exec -T api python -m src.rag.admin     # 输出一次性登录码
 # PowerShell 管道到剪贴板： docker compose exec -T api python -m src.rag.admin | Set-Clipboard
 ```
 
-会话为 HttpOnly、SameSite=Strict Cookie，8 小时失效；再次签发会废止之前未用的登录码。
+再次签发会废止之前未用的登录码。
 
 ## 前置条件
 
