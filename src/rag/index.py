@@ -104,6 +104,8 @@ class Chunk:
     section: str
     text: str
     parent: int | None = None
+    # 检索分数透传（全过程面板用）：某一路无命中时该分量为 None。
+    scores: dict | None = None
 
     @property
     def key(self):

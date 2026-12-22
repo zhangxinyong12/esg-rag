@@ -34,14 +34,24 @@ def scope(question, companies=None, years=None):
     return codes, set(years)
 
 
-def fuse(*orders):
-    if len(orders) == 1:
-        return orders[0]
+def rrf(*orders):
+    """与 fuse 同式的倒数排名融合，额外返回各 id 的融合值（4 位小数）供分数透传。"""
     scores = defaultdict(float)
     for order in orders:
         for rank, i in enumerate(order[:60], 1):
             scores[i] += 1 / (60 + rank)
-    return sorted(scores, key=scores.get, reverse=True)
+    return sorted(scores, key=scores.get, reverse=True), {i: round(s, 4) for i, s in scores.items()}
+
+
+def fuse(*orders):
+    if len(orders) == 1:
+        return orders[0]
+    return rrf(*orders)[0]
+
+
+def _round4(v):
+    """面板展示口径：存储分数统一保留 4 位小数；缺失分量保持 None。"""
+    return None if v is None else round(v, 4)
 
 
 def interleave(groups):
@@ -99,6 +109,7 @@ class Search:
             return code if codes else None, year if years else None
 
         groups, pages = defaultdict(lambda: [[], []]), {}
+        bm25_scores, dense_scores = {}, {}
         if not dense_only:
             for (code, year), r in self.reports.items():
                 if code in codes:
@@ -107,19 +118,23 @@ class Search:
                     question = question.replace(str(year), "")
             terms = list(dict.fromkeys(tokens(question)))
             sql = BM25 + clause + BM25_ORDER
-            for cid, code, year, page, _ in self.db.execute(sql, [terms, terms, *params]):
+            for cid, code, year, page, score in self.db.execute(sql, [terms, terms, *params]):
                 groups[group(code, year)][0].append(cid)
                 pages[cid] = (code, year, page)
+                bm25_scores[cid] = score
         if vector is not None:
             # 过滤条件和精确余弦距离都在 pgvector 中执行，应用只取排序后的 ID。
             sql = DENSE + clause + " ORDER BY distance,c.id"
-            for cid, code, year, page, _ in self.db.execute(sql, [vector, self.model, *params]):
+            for cid, code, year, page, distance in self.db.execute(sql, [vector, self.model, *params]):
                 groups[group(code, year)][1].append(cid)
                 pages[cid] = (code, year, page)
-        ranked = []
+                dense_scores[cid] = distance
+        ranked, rrf_values = [], {}
         for key in sorted(groups):
             lexical, dense = groups[key]
-            order = dense if dense_only else lexical if vector is None else fuse(lexical, dense)
+            channels = [dense] if dense_only else [lexical] if vector is None else [lexical, dense]
+            order, values = rrf(*channels)
+            rrf_values.update(values)
             unique = {}
             for cid in order:
                 unique.setdefault(pages[cid], cid)
@@ -128,7 +143,10 @@ class Search:
         if not ids:
             return []
         parent = "c.parent_id" if self.index == "family" else "NULL"
-        chunks = {cid: Chunk(*row) for cid, *row in self.db.execute(f"""
+        chunks = {cid: Chunk(*row, scores={"bm25": _round4(bm25_scores.get(cid)),
+                                           "dense": _round4(dense_scores.get(cid)),
+                                           "rrf": rrf_values[cid]})
+                  for cid, *row in self.db.execute(f"""
             SELECT c.id,r.code,r.name,r.year,c.page,c.section,c.body,{parent}
             FROM chunks c JOIN reports r ON r.id=c.report_id WHERE r.enabled AND c.id=ANY(%s)""", (ids,))}
         candidates = [chunks[i] for i in ids if i in chunks]
