@@ -224,10 +224,10 @@ dt{min-width:96px}
 .landing .scenery{height:clamp(340px,46vh,520px)}
 .landing section{width:min(920px,88%);margin:auto}
 .landing .hero{text-align:center;padding:clamp(64px,9vh,116px) 0 30px}
-.landing .hero h1{font-size:clamp(34px,3.6vw,48px);line-height:1.42;letter-spacing:1px;font-weight:650}
+.landing .hero h1{font-size:clamp(28px,4vw,44px);line-height:1.5;letter-spacing:1px;font-weight:650;overflow-wrap:anywhere}
 .landing .hero h1 span{color:#13614f}
-.landing .hero p{margin:16px auto 0;max-width:680px;color:#4b665f;letter-spacing:.4px}
-.landing .hero .stats{margin-top:12px;font-size:14px;color:#6b7f78}
+.landing .hero p{margin:16px auto 0;max-width:680px;color:#4b665f;letter-spacing:.4px;overflow-wrap:anywhere}
+.landing .hero .stats{margin-top:12px;font-size:14px;color:#6b7f78;white-space:nowrap}
 .landing .cta{margin-top:28px;height:48px;padding:0 32px;font-size:16px}
 .landing h2{font-size:17px;color:#344d46;margin-bottom:16px}
 .landing .features{margin-top:clamp(40px,6vh,64px)}
@@ -255,7 +255,8 @@ dt{min-width:96px}
 @media(max-width:650px){.site-footer{flex-direction:column}}
 @media(max-width:650px){
  .landing section{width:92%}
- .landing .hero h1{font-size:30px}
+ .landing .hero h1{font-size:28px}
+ .landing .hero .stats{white-space:normal}
  .landing .cards{grid-template-columns:1fr}
  .landing .card{padding:17px 15px}
  .landing .cta{width:100%}
