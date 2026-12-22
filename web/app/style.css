@@ -218,3 +218,41 @@ dt{min-width:96px}
 .pipeline .row[open]>summary{color:var(--green)}
 .pipeline .row>summary{padding:5px 0;cursor:pointer}
 @media(max-width:640px){.pipeline>details{padding:0 15px}}
+
+/* 公共落地页：复用品牌色与卡片观感，页面主体为静态 SEO 内容 */
+.landing{position:relative;isolation:isolate;min-height:calc(100vh - 75px)}
+.landing .scenery{height:clamp(340px,46vh,520px)}
+.landing section{width:min(920px,88%);margin:auto}
+.landing .hero{text-align:center;padding:clamp(64px,9vh,116px) 0 30px}
+.landing .hero h1{font-size:clamp(34px,3.6vw,48px);line-height:1.42;letter-spacing:1px;font-weight:650}
+.landing .hero h1 span{color:#13614f}
+.landing .hero p{margin:16px auto 0;max-width:680px;color:#4b665f;letter-spacing:.4px}
+.landing .hero .stats{margin-top:12px;font-size:14px;color:#6b7f78}
+.landing .cta{margin-top:28px;height:48px;padding:0 32px;font-size:16px}
+.landing h2{font-size:17px;color:#344d46;margin-bottom:16px}
+.landing .features{margin-top:clamp(40px,6vh,64px)}
+.landing .cards{grid-template-columns:repeat(2,1fr)}
+.landing .card{display:flex;flex-direction:column;align-items:stretch;background:white;text-align:left;border-radius:16px;padding:20px 21px 22px;border:1px solid var(--border);font-size:15px;color:#354842;line-height:1.8;box-shadow:0 3px 8px #425e4c04}
+.landing .card span{display:flex;align-items:center;gap:9px;font-weight:600;color:#25463e;margin-bottom:13px}
+.landing .card i{display:grid;place-items:center;height:32px;width:32px;border-radius:10px;background:#e4f3ea;color:#267859}
+.landing .card:nth-child(2) i{background:#fcf0e0;color:#a36821}
+.landing .card:nth-child(3) i{background:#e8eff9;color:#3a678e}
+.landing .scope p{background:white;border:1px solid var(--border);border-radius:16px;padding:20px 24px;color:#40554f;line-height:1.9;font-size:15px}
+.landing .coverage{margin-top:34px}
+.landing .chips{display:flex;flex-wrap:wrap;gap:8px}
+.landing .chips a{font-size:13px;padding:4px 11px;border-radius:9px;background:white;border:1px solid var(--border);color:#40554f}
+.landing .chips a:hover{border-color:#8ab7a8;color:var(--green);background:var(--tint)}
+.landing .faq{margin-top:34px}
+.landing .faq>div{background:white;border:1px solid var(--border);border-radius:16px;padding:18px 24px;margin-bottom:12px}
+.landing .faq h3{font-size:15px;margin-bottom:6px}
+.landing .faq p{color:#5d776f;font-size:14px;line-height:1.85}
+.landing footer{justify-content:center;margin-top:clamp(46px,8vh,85px);padding-bottom:36px;color:#6b7f78}
+.landing footer svg{width:16px}
+@media(max-width:650px){
+ .landing section{width:92%}
+ .landing .hero h1{font-size:30px}
+ .landing .cards{grid-template-columns:1fr}
+ .landing .card{padding:17px 15px}
+ .landing .cta{width:100%}
+ .landing .scope p{padding:17px}
+}
