@@ -213,6 +213,12 @@ def ask(body: Question):
                                                title=r["title"], pages=r["pages"], page=c.page,
                                                section=search.heading(c, quote), claim=claim, quote=quote))
                     message = " ".join(missing) if result else EMPTY
+                    leak = routing.prompt_leak([f["claim"] for f in result] + [message])
+                    if leak:
+                        # 生成后输出过滤（L2 防泄露）：整条响应替换为安全话术，⑦ 如实标记。
+                        trace.set("generate", leak={"hit": leak})
+                        outcome.update(status="leak_filtered", message=routing.REPLY_LEAK)
+                        return respond(trace, [], routing.REPLY_LEAK, debug=body.debug)
                     outcome.update(status="ok" if result else "no_facts", facts=result, message=message)
                     return respond(trace, result, message, debug=body.debug)
         except HTTPException as exc:

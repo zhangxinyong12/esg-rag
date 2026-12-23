@@ -151,8 +151,9 @@ export function PipelinePanel({pipeline, onOpenPage}:{pipeline:Pipeline; onOpenP
       </div>
     </details>}
     {s.generate && <details>
-      <summary>⑦ 生成 · {s.generate.model}{s.generate.cached && <span className="badge">缓存</span>}{ms(s.generate)}</summary>
+      <summary>⑦ 生成 · {s.generate.model}{s.generate.cached && <span className="badge">缓存</span>}{s.generate.leak && <span className="badge">已拦截泄露</span>}{ms(s.generate)}</summary>
       <div className="rows">
+        {s.generate.leak && <p className="row">输出含提示词指纹「{s.generate.leak.hit}」，整条响应已替换为安全话术，未对外展示。</p>}
         <p className="row">{s.generate.usage ? `本次用量 ${s.generate.usage.total} tokens（输出 ${s.generate.usage.output}）` :
           s.generate.cached ? '缓存命中，无本次用量' : '用量未知'}</p>
         {s.generate.raw != null && <details className="row"><summary>原始返回 JSON</summary><pre>{s.generate.raw}</pre></details>}

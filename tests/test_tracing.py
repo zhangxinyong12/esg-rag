@@ -164,7 +164,8 @@ class SendTests(TracingEnv, unittest.TestCase):
                        "candidates": [{} for _ in range(20)]},
             "context": {"ms": 0.2, "blocks": [{"text": CHUNK_TEXT}], "tokens_estimate": 900},
             "prompt": {"ms": 0.1, "system": PROMPT, "user": "问题与片段"},
-            "generate": {"ms": 8.0, "cached": True, "usage": None, "raw": "模型原始返回"},
+            "generate": {"ms": 8.0, "cached": True, "usage": None, "raw": "模型原始返回",
+                         "leak": {"hit": "返回JSON"}},
             "verify": {"ms": 1.0, "facts": []}})
         return t
 
@@ -199,6 +200,7 @@ class SendTests(TracingEnv, unittest.TestCase):
         self.assertEqual(attrs["langfuse.trace.metadata.stage_generate_ms"], "8.0")
         self.assertEqual(attrs["langfuse.trace.metadata.routing_route"], "pass")
         self.assertEqual(attrs["langfuse.trace.metadata.floor_triggered"], "false")
+        self.assertEqual(attrs["langfuse.trace.metadata.leak_filtered"], "true")
         self.assertEqual(attrs["langfuse.trace.metadata.cached_embed"], "false")
         self.assertEqual(attrs["langfuse.trace.metadata.cached_generate"], "true")
         self.assertEqual(attrs["langfuse.trace.metadata.usage_embed_total"], "12")

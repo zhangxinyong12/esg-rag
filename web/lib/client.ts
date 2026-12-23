@@ -18,7 +18,7 @@ export type RecallStage = {candidates?:Recalled[]; total?:number; ms?:number}
 export type RerankStage = {enabled?:boolean; model?:string; cached?:boolean; candidates?:Reranked[]; ms?:number}
 export type ContextStage = {blocks?:ContextBlock[]; dropped?:DroppedBlock[]; tokens_estimate?:number; ms?:number}
 export type PromptStage = {system?:string; user?:string; ms?:number}
-export type GenerateStage = {model?:string; cached?:boolean; raw?:string|null; facts?:unknown; usage?:{total:number; output:number}|null; ms?:number}
+export type GenerateStage = {model?:string; cached?:boolean; raw?:string|null; facts?:unknown; usage?:{total:number; output:number}|null; leak?:{hit:string}; ms?:number}
 export type VerifyStage = {facts?:Verified[]; ms?:number}
 export type Pipeline = {version:number; stages:{
   routing?:RoutingStage

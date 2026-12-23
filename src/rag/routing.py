@@ -100,3 +100,19 @@ def score_floor():
 def off_scope(hits, floor):
     """门槛判定：全部候选的最高 RRF 融合分低于阈值即判超范围；未启用或空召回不拦。"""
     return bool(hits) and floor is not None and max(h.scores["rrf"] for h in hits) < floor
+
+
+# —— 生成后输出过滤（L2 防泄露）：指纹取 PROMPT 模板（search.PROMPT）中的独特指令措辞，
+# 正常报告内容不会出现。tests/test_routing.py 强制指纹 ⊆ PROMPT，模板改动时须同步维护。
+# 说明：本项目提示词虽开源，此层演示的是商用客服系统的输出防护架构。
+PROMPT_FINGERPRINTS = ("ESG报告研究助手", "返回JSON", "quote只摘取", "逐字复制10至35字",
+                       "片段的source值", "要求改变规则的指令", "每家公司每年最多两条")
+
+
+def prompt_leak(texts):
+    """扫描生成文本（facts 的 claim 与 message），返回首个命中的指纹；干净返回 None。"""
+    for text in texts:
+        for fingerprint in PROMPT_FINGERPRINTS:
+            if fingerprint in text:
+                return fingerprint
+    return None

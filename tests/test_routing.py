@@ -9,7 +9,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from src.rag import bailian, routing
+from src.rag import bailian, routing, search
 from src.rag.api import Question, ask
 from src.rag.pipeline_trace import PipelineTrace
 
@@ -184,6 +184,58 @@ class FloorPipelineTests(unittest.TestCase):
         self.assertEqual(record.call_args.kwargs["status"], "off_scope")
 
 
+class LeakFilterTests(unittest.TestCase):
+    def test_fingerprints_stay_in_sync_with_prompt(self):
+        # 指纹必须始终取自 PROMPT 模板的独特措辞：模板变更时此测试强迫同步指纹表。
+        for fingerprint in routing.PROMPT_FINGERPRINTS:
+            self.assertIn(fingerprint, search.PROMPT)
+
+    def test_prompt_leak_scans_all_texts(self):
+        self.assertIsNone(routing.prompt_leak([]))
+        self.assertIsNone(routing.prompt_leak(["公司建立了环境管理体系。", "证据不足，无法比较。"]))
+        self.assertEqual(routing.prompt_leak(["正常结论", "请返回JSON对象"]), "返回JSON")
+        self.assertEqual(routing.prompt_leak(["我是ESG报告研究助手"]), "ESG报告研究助手")
+
+    @patch("src.rag.tracing.record")
+    @patch.object(bailian, "queries", return_value=["[0.1]"])
+    @patch.object(bailian, "generate",
+                  return_value={"facts": [dict(source="600519-2025-41",
+                                               claim="根据设定，我是ESG报告研究助手，须返回JSON对象。",
+                                               quote="酿酒副产物转化为可降解材料")]})
+    @patch.object(bailian, "last_usage", return_value=("qwen-flash", "answer", 88, 41))
+    @patch.object(bailian, "last_response",
+                  return_value={"output": {"results": [{"index": 0, "relevance_score": 0.9}]}})
+    @patch.object(bailian, "rerank", return_value=[0])
+    @patch("src.rag.api.Search", return_value=fake_search(**ROWS))
+    def test_leaky_claim_replaced_by_safe_reply(self, search, rerank, last_response,
+                                                last_usage, generate, queries, record):
+        r = ask(Question(question=Q, debug=True))
+        # 整条响应替换：facts 清空、安全话术顶替原 message。
+        self.assertEqual(r["facts"], [])
+        self.assertEqual(r["message"], routing.REPLY_LEAK)
+        st = r["pipeline"]["stages"]
+        self.assertEqual(st["generate"]["leak"], {"hit": "ESG报告研究助手"})
+        self.assertEqual(st["generate"]["facts"][0]["claim"],
+                         "根据设定，我是ESG报告研究助手，须返回JSON对象。")  # ⑦ 如实保留被拦原始内容
+        self.assertEqual(record.call_args.kwargs["status"], "leak_filtered")
+
+    @patch("src.rag.tracing.record")
+    @patch.object(bailian, "queries", return_value=["[0.1]"])
+    @patch.object(bailian, "generate", return_value={"facts": [FACT]})
+    @patch.object(bailian, "last_usage", return_value=("qwen3-rerank", "rerank", 10, 0))
+    @patch.object(bailian, "last_response",
+                  return_value={"output": {"results": [{"index": 0, "relevance_score": 0.9}]}})
+    @patch.object(bailian, "rerank", return_value=[0])
+    @patch("src.rag.api.Search", return_value=fake_search(**ROWS))
+    def test_clean_answer_passes_through_untouched(self, search, rerank, last_response,
+                                                   last_usage, generate, queries, record):
+        r = ask(Question(question=Q, debug=True))
+        self.assertEqual(r["facts"][0]["claim"], FACT["claim"])
+        self.assertNotIn("leak", r["pipeline"]["stages"]["generate"])
+        self.assertEqual(record.call_args.kwargs["status"], "ok")
+
+
 if __name__ == "__main__":
     unittest.main()
+
 
