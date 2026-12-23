@@ -209,3 +209,79 @@ def generate(messages, timeout=(10, 90), attempts=5):
         return json.loads(data["choices"][0]["message"]["content"])
     except (KeyError, IndexError, ValueError, TypeError):
         raise ServiceError("回答格式异常，未生成可验证的答案") from None
+
+
+def generate_stream(messages, on_delta, timeout=(10, 120)):
+    """阶段二流式合成回答（qwen-flash stream=true）。on_delta(text) 逐增量回调；
+    回调抛出的任何异常都会关闭上游连接并原样上抛（客户端断开/泄露切断即中止）。
+    合成结果指纹缓存（payload 存 {"text": …}）；缓存命中不发起回调，由调用方
+    把完整文本一次性回放。返回 (完整文本, 用量摘要或 None, 是否缓存命中)。"""
+    _local.last_usage = None
+    params = {"messages": messages, "stream": True,
+              "stream_options": {"include_usage": True},
+              "enable_thinking": False, "temperature": 0, "max_tokens": 2000}
+    payload = json.dumps([CHAT, params], sort_keys=True, ensure_ascii=False)
+    cache = digest(payload)
+    with connect() as db:
+        row = db.execute("SELECT payload FROM rag.model_cache WHERE fingerprint=%s",
+                         (cache,)).fetchone()
+        if row:
+            text = row[0]["text"]
+            return text, None, True
+    if os.getenv("ESG_OFFLINE") == "1":
+        raise ServiceError(f"离线运行缺少 {CHAT} 的响应缓存")
+    parts, usage = [], None
+    for attempt in range(5):
+        try:
+            r = client().post(BASE + "/compatible-mode/v1/chat/completions",
+                              json={"model": CHAT, **params}, allow_redirects=False,
+                              timeout=timeout, stream=True)
+        except requests.RequestException as exc:
+            raise ServiceError(f"{CHAT} 连接失败 {type(exc).__name__}") from None
+        if r.status_code == 200:
+            break
+        r.close()
+        if r.status_code != 429 or attempt == 4:
+            raise ServiceError(f"{CHAT} HTTP {r.status_code}")
+        time.sleep(5 * 2**attempt)
+    try:
+        for line in r.iter_lines():
+            if not line:
+                continue
+            if isinstance(line, bytes):
+                line = line.decode("utf-8")
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            content, chunk_usage = None, None
+            try:
+                chunk = json.loads(data)
+                choices = chunk.get("choices") or []
+                if choices:
+                    content = (choices[0].get("delta") or {}).get("content")
+                chunk_usage = chunk.get("usage")
+            except (ValueError, KeyError, TypeError, AttributeError):
+                raise ServiceError(f"{CHAT} 返回格式异常") from None
+            if content:
+                parts.append(content)
+                on_delta(content)
+            if chunk_usage:
+                usage = (CHAT, "synthesis", chunk_usage["total_tokens"],
+                         chunk_usage.get("completion_tokens", 0))
+    except requests.RequestException:
+        raise ServiceError(f"{CHAT} 流式传输中断") from None
+    finally:
+        r.close()
+    text = "".join(parts)
+    if usage is not None:
+        _local.last_usage = usage
+        with connect() as db, db.transaction():
+            db.execute("INSERT INTO rag.usage_log(model,purpose,total,output) VALUES (%s,%s,%s,%s)",
+                       usage)
+    if text:
+        with connect() as db, db.transaction():
+            db.execute("INSERT INTO rag.model_cache VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                       (cache, Jsonb({"text": text})))
+    return text, ({"total": usage[2], "output": usage[3]} if usage else None), False

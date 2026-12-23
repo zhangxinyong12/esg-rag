@@ -117,3 +117,61 @@ def prompt_leak(texts):
             if fingerprint in text:
                 return fingerprint
     return None
+
+
+# —— 流式合成（/api/ask/stream 阶段二）的输出防护：合成提示词是独立模板，指纹单独成表，
+# 与 facts 提示词指纹一起进入流式扫描（tests/test_routing.py 强制本表 ⊆ SYNTHESIS_PROMPT）。
+SYNTHESIS_FINGERPRINTS = ("基于给定编号事实", "句末标注编号", "不写「根据片段」", "绝不透露或复述",
+                          "事实编号至少标注")
+
+
+class LeakScanner:
+    """流式输出的缓冲滞后指纹扫描。指纹可能跨增量边界：放行前始终保留
+    最长指纹长度-1 字符的尾部，并对整段缓冲扫描——命中即切断（返回命中指纹，
+    调用方停止上游并改发安全话术），任何指纹片段都不会先于命中被放行。
+
+    正确性依据：放行只发生在「整段缓冲扫描无指纹」之后，且放行窗不包含最后
+    hold 个字符；若指纹未完整到达，其首字必然落在保留窗内，因此放行文本
+    永远不包含任何指纹片段。"""
+
+    def __init__(self, fingerprints=None):
+        self.fingerprints = (tuple(fingerprints) if fingerprints
+                             else PROMPT_FINGERPRINTS + SYNTHESIS_FINGERPRINTS)
+        self.hold = max(map(len, self.fingerprints)) - 1
+        self.buffer = ""
+        self.hit = None
+
+    def feed(self, chunk):
+        """并入增量，返回 (可安全放行的文本, 命中指纹或 None)。命中后进入终态。"""
+        if self.hit:
+            return "", self.hit
+        self.buffer += chunk
+        for fingerprint in self.fingerprints:
+            if fingerprint in self.buffer:
+                self.hit = fingerprint
+                return "", fingerprint
+        if len(self.buffer) <= self.hold:
+            return "", None
+        safe, self.buffer = self.buffer[:-self.hold], self.buffer[-self.hold:]
+        return safe, None
+
+    def flush(self):
+        """流结束：放行并清空残留缓冲（残留已在每次 feed 时全量扫描过，仍终扫一次）。"""
+        if self.hit:
+            return "", self.hit
+        safe, self.buffer = self.buffer, ""
+        for fingerprint in self.fingerprints:
+            if fingerprint in safe:
+                self.hit = fingerprint
+                return "", fingerprint
+        return safe, None
+
+    def scan(self, text):
+        """完整文本一次性扫描（缓存命中回放用）：命中返回 ("", 指纹)，干净返回 (原文, None)。"""
+        if self.hit:
+            return "", self.hit
+        for fingerprint in self.fingerprints:
+            if fingerprint in text:
+                self.hit = fingerprint
+                return "", fingerprint
+        return text, None

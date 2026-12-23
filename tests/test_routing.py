@@ -221,6 +221,93 @@ class LeakFilterTests(unittest.TestCase):
         for fingerprint in routing.PROMPT_FINGERPRINTS:
             self.assertIn(fingerprint, search.PROMPT)
 
+    def test_synthesis_fingerprints_stay_in_sync_with_prompt(self):
+        # 流式合成提示词同样必须有自己的指纹表：模板变更时此测试强迫同步。
+        self.assertTrue(routing.SYNTHESIS_FINGERPRINTS)
+        for fingerprint in routing.SYNTHESIS_FINGERPRINTS:
+            self.assertIn(fingerprint, search.SYNTHESIS_PROMPT)
+
+
+class LeakScannerTests(unittest.TestCase):
+    """流式缓冲滞后扫描：指纹跨增量边界必须被拦，且命中前指纹的任何部分都不得放行。"""
+
+    def test_clean_text_passes_through_fully(self):
+        text = "公司建立了环境管理体系，推进绿色低碳转型，覆盖全部生产基地。"
+        scanner = routing.LeakScanner()
+        emitted = ""
+        for i in range(0, len(text), 3):
+            out, hit = scanner.feed(text[i:i+3])
+            self.assertIsNone(hit)
+            emitted += out
+        out, hit = scanner.flush()
+        self.assertIsNone(hit)
+        self.assertEqual(emitted + out, text)  # 放行总量与原文一致，无丢字
+
+    def test_fingerprint_across_deltas_is_cut_before_any_part_emitted(self):
+        clean = "上半句正常内容，覆盖全部生产基地与主要运营环节。" * 2
+        fingerprint = routing.SYNTHESIS_FINGERPRINTS[0]
+        text = clean + fingerprint + "后面不会再发。"
+        scanner = routing.LeakScanner()
+        emitted, hit = "", None
+        for i in range(0, len(text), 2):  # 两字增量：指纹必然跨增量边界
+            out, found = scanner.feed(text[i:i+2])
+            emitted += out
+            if found:
+                hit = found
+                break
+        self.assertEqual(hit, fingerprint)
+        # 立即切断：已放行文本是指纹起点之前的干净前缀，指纹任何片段都不可见
+        self.assertTrue(clean.startswith(emitted))
+        self.assertTrue(emitted)  # 干净前缀已充分放行，滞后窗口不会吞掉整段
+        for k in range(1, len(fingerprint) + 1):
+            self.assertFalse(emitted.endswith(fingerprint[:k]))
+
+    def test_hit_state_is_terminal(self):
+        fingerprint = routing.PROMPT_FINGERPRINTS[0]
+        scanner = routing.LeakScanner()
+        _, hit = scanner.feed(fingerprint)
+        self.assertEqual(hit, fingerprint)
+        out, again = scanner.feed("后续内容")
+        self.assertEqual((out, again), ("", fingerprint))  # 命中后进入终态，不再放行
+
+    def test_fingerprint_split_exactly_at_emit_window_boundary(self):
+        # 构造：干净文本先填满保留窗口，指纹紧随其后——放行窗口边界是高危点
+        fingerprint = routing.SYNTHESIS_FINGERPRINTS[1]
+        all_fps = routing.SYNTHESIS_FINGERPRINTS + routing.PROMPT_FINGERPRINTS
+        hold = max(map(len, all_fps)) - 1
+        scanner = routing.LeakScanner()
+        text = "干" * (hold + 2) + fingerprint
+        emitted = ""
+        for i in range(0, len(text), 5):
+            out, hit = scanner.feed(text[i:i+5])
+            if hit:
+                break
+            emitted += out
+        self.assertEqual(hit, fingerprint)
+        self.assertNotIn(fingerprint[0], emitted)  # 指纹首字必须仍在保留窗内，未放行
+
+    def test_flush_emits_remaining_clean_tail(self):
+        text = "结论：公司持续推进ESG治理工作。"
+        scanner = routing.LeakScanner()
+        emitted = ""
+        for i in range(0, len(text), 4):
+            emitted += scanner.feed(text[i:i+4])[0]
+        out, hit = scanner.flush()
+        self.assertIsNone(hit)
+        self.assertEqual(emitted + out, text)
+        self.assertEqual(scanner.feed("再喂")[0], "")  # flush 后缓冲为空也不出错
+
+    def test_custom_fingerprints_narrow_the_scan(self):
+        scanner = routing.LeakScanner(fingerprints=("自定义指纹",))
+        out, hit = scanner.feed("请返回JSON对象这样的默认指纹措辞")
+        self.assertIsNone(hit)  # 只扫指定集合：默认指纹不参与
+        out2, hit2 = scanner.flush()
+        self.assertIsNone(hit2)
+        self.assertEqual(out + out2, "请返回JSON对象这样的默认指纹措辞")
+        second = routing.LeakScanner(fingerprints=("自定义指纹",))
+        _, hit3 = second.feed("正文出现自定义指纹时仍拦截")
+        self.assertEqual(hit3, "自定义指纹")
+
     def test_prompt_leak_scans_all_texts(self):
         self.assertIsNone(routing.prompt_leak([]))
         self.assertIsNone(routing.prompt_leak(["公司建立了环境管理体系。", "证据不足，无法比较。"]))
