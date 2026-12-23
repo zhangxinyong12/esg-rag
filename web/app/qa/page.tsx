@@ -1,7 +1,7 @@
 'use client'
 import {useEffect, useRef, useState} from 'react'
-import {ArrowUp, ArrowUpRight, BookOpen, Building2, CalendarDays, ChevronDown, FileSearch, GitCompareArrows, History, LoaderCircle, Search, Sparkles, Waypoints, X} from 'lucide-react'
-import {Answer, ApiError, Company, Fact, Pipeline, request} from '@/lib/client'
+import {ArrowUp, ArrowUpRight, BookOpen, Building2, CalendarDays, ChevronDown, GitCompareArrows, History, LoaderCircle, RotateCcw, Search, Sparkles, Waypoints, X} from 'lucide-react'
+import {Company, Fact, Pipeline, request} from '@/lib/client'
 import {Header, PipelinePanel, Preview, SiteFooter} from '../parts'
 
 const examples = [
@@ -55,6 +55,54 @@ function Selector({items, selected, change, company=false}:{
   </div>
 }
 
+// 流式回答状态：stages 为管线进度，facts 为校验通过的引用，text 为已收到的合成正文。
+type Stream = {
+  stages:Record<string,{ms?:number; skipped?:boolean}>
+  facts:Fact[]
+  text:string
+  message:string
+  replaced:boolean
+  pipeline?:Pipeline
+  phase:'loading'|'done'|'error'
+  error:string
+}
+
+const blank:Stream = {stages:{}, facts:[], text:'', message:'', replaced:false, phase:'loading', error:''}
+
+// 管线进度条顺序与后端 stage 事件一一对应；分解关闭时后端发 skipped。
+const stripStages:[string,string][] = [
+  ['routing','意图路由'], ['scope','范围解析'], ['decompose','查询分解'],
+  ['recall','召回融合'], ['rerank','重排'], ['context','上下文组装'],
+]
+
+function StageStrip({stages}:{stages:Stream['stages']}){
+  const activeKey = stripStages.find(([key]) => !stages[key])?.[0]
+  return <div className="stage-strip" role="status" aria-label="检索进度">
+    {stripStages.map(([key, label]) => {
+      const st = stages[key]
+      return <span key={key} title={st?.skipped ? '该阶段已关闭' :
+          st?.ms != null ? `${Math.round(st.ms)} ms` : undefined}
+        className={st ? 'done'+(st.skipped?' skipped':'') : key===activeKey ? 'active' : ''}>
+        {st ? (st.skipped ? '↷' : '✓') : key===activeKey ? '●' : '·'}{label}
+      </span>
+    })}
+  </div>
+}
+
+// 正文渲染：[n] 上标可点击跳到参考来源；流式进行中显示闪烁光标。
+function RichAnswer({text, citations, onJump, loading}:{text:string; citations:Fact[]; onJump:(n:number)=>void; loading:boolean}){
+  return <p className="stream-body">
+    {text.split(/(\[\d+\])/g).map((part, i) => {
+      const m = /^\[(\d+)\]$/.exec(part)
+      const n = m ? Number(m[1]) : 0
+      if (m && citations[n-1])
+        return <sup key={i}><button className="mark" onClick={()=>onJump(n)}>[{n}]</button></sup>
+      return <span key={i}>{part}</span>
+    })}
+    {loading && <span className="cursor" aria-hidden="true"/>}
+  </p>
+}
+
 export default function Home(){
   const [catalog,setCatalog]=useState<Company[]>()
   const [failure,setFailure]=useState(false)
@@ -63,11 +111,11 @@ export default function Home(){
   const [showPanel,setShowPanel]=useState(true)
   const [value,setValue]=useState('')
   const [loading,setLoading]=useState(false)
-  const [error,setError]=useState('')
-  const [answer,setAnswer]=useState<Answer>()
-  const [failurePipeline,setFailurePipeline]=useState<Pipeline>()
+  const [result,setResult]=useState<Stream>()
   const [question,setQuestion]=useState('')
   const [selected,setSelected]=useState<Fact>()
+  const [seenMarks,setSeenMarks]=useState<Set<number>>(new Set())
+  const [flashMark,setFlashMark]=useState(0)
   const input=useRef<HTMLTextAreaElement>(null)
   const count=catalog?.reduce((n,c)=>n+c.years.length,0)
   const periods=[...new Set(catalog?.flatMap(c=>c.years))].sort()
@@ -77,22 +125,87 @@ export default function Home(){
     request<{companies:Company[]}>('catalog').then(r=>setCatalog(r.companies)).catch(()=>setFailure(true))
   }
   useEffect(load,[])
-  async function ask(q:string,example=false){
+  // SSE 事件推进流式状态；正文里新出现的 [n] 标记触发对应参考来源渐入。
+  function apply(kind:string, data:any, draft:Stream){
+    if(kind==='stage'){draft.stages[data.stage]=data; return}
+    if(kind==='citations'){draft.facts=data.facts; return}
+    if(kind==='delta'){draft.text+=data.text; return}
+    if(kind==='done'){
+      draft.phase='done'; draft.message=data.message||'';
+      draft.replaced=Boolean(data.replaced); draft.pipeline=data.pipeline; return}
+    if(kind==='error'){
+      draft.phase='error'; draft.error=data.message; draft.pipeline=data.pipeline}
+  }
+  async function ask(q:string, example=false){
     if(!q.trim() || loading || !count)return
     if(example){setCompanies([]);setYears([]);setValue(q)}
-    setQuestion(q.trim());setLoading(true);setError('');setAnswer(undefined);setFailurePipeline(undefined)
+    setQuestion(q.trim());setLoading(true);setResult({...blank});setSeenMarks(new Set())
     try{
-      // 检索恒经重排；面板开启时带 debug:true，答案内容与不带面板时一致。
-      setAnswer(await request<Answer>('ask','POST',{question:q.trim(),debug:showPanel,
-        companies:example?[]:companies,years:example?[]:years.map(Number)}))
-    }catch(e){
-      // 503 等失败响应携带已完成阶段的部分过程，错误态也渲染面板。
-      if(e instanceof ApiError && e.pipeline) setFailurePipeline(e.pipeline)
-      setError((e as Error).message)
+      // POST 不能用 EventSource：fetch + ReadableStream 手动解析 SSE。
+      const r = await fetch('/api/ask/stream',{method:'POST',cache:'no-store',
+        headers:{'content-type':'application/json'},
+        body: JSON.stringify({question:q.trim(), debug:showPanel,
+          companies:example?[]:companies, years:example?[]:years.map(Number)})})
+      if(!r.ok){
+        const detail = await r.json().catch(()=>null)
+        setResult({...blank, phase:'error',
+          error:detail?.detail||detail?.message||'请求未完成，请稍后重试。'})
+        return
+      }
+      if(!r.body){setResult({...blank, phase:'error', error:'连接失败，请检查本地服务后重试。'});return}
+      const reader = r.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      for(;;){
+        const {done, value} = await reader.read()
+        if(done) break
+        buffer += decoder.decode(value, {stream:true})
+        let split:number
+        while((split = buffer.indexOf('\n\n')) >= 0){
+          const block = buffer.slice(0, split)
+          buffer = buffer.slice(split+2)
+          let event = '', data = ''
+          for(const line of block.split('\n')){
+            if(line.startsWith('event: ')) event = line.slice(7).trim()
+            else if(line.startsWith('data: ')) data = line.slice(6)
+          }
+          if(!event) continue
+          setResult(prev => {
+            const draft = prev ? {...prev, stages:{...prev.stages}, facts:[...prev.facts]} : {...blank}
+            try{ apply(event, JSON.parse(data), draft) }catch{ /* 单个坏事件不中断整条流 */ }
+            if(draft.text){
+              const marks = new Set([...draft.text.matchAll(/\[(\d+)\]/g)].map(m=>Number(m[1])))
+              setSeenMarks(old => {
+                const next = new Set(old)
+                let added = false
+                for(const n of marks) if(!next.has(n) && draft.facts[n-1]){next.add(n);added=true}
+                return added ? next : old
+              })
+            }
+            return draft
+          })
+        }
+      }
+      // 流结束却没有终态事件：连接中断，按错误处理并提示重试。
+      setResult(prev => prev && prev.phase==='loading'
+        ? {...prev, phase:'error', error:'连接中断，回答未完成，请点击重试。'} : prev)
+    }catch{
+      setResult({...blank, phase:'error', error:'连接失败，请检查本地服务后重试。'})
     }
     finally{setLoading(false)}
   }
-  const pipeline = answer?.pipeline ?? failurePipeline
+  // 引用编号首次出现在流式正文后，参考来源条目渐入；done 时全部展示。
+  const cited = (n:number) => result?.phase==='done' || seenMarks.has(n)
+  function jump(n:number){
+    const item = document.getElementById(`cite-${n}`)
+    item?.scrollIntoView({behavior:'smooth', block:'center'})
+    if(item){setFlashMark(n); setTimeout(()=>setFlashMark(0), 1600)}
+  }
+  function reset(){
+    setValue('');setQuestion('');setResult(undefined);input.current?.focus()
+  }
+  const pipeline = result?.pipeline
+  const showAnswer = result?.text && !(result.phase==='done' && result.replaced)
   // 面板块跳原页：复用预览弹窗，报告元数据取自 context 块自带字段。
   function openPage(reportId:number, page:number){
     const b = pipeline?.stages.context?.blocks?.find(x=>x.report_id===reportId)
@@ -100,9 +213,6 @@ export default function Home(){
     if(!b)return
     setSelected({id:String(reportId), code:b.code, name:b.name, year:b.year, title:b.title,
       pages:b.pages, page, section:b.section, claim:'', quote:''})
-  }
-  function reset(){
-    setValue('');setQuestion('');setAnswer(undefined);setError('');input.current?.focus()
   }
   return <><Header/>
     <main className={'research'+(compact?' compact':'')}>
@@ -142,18 +252,32 @@ export default function Home(){
               <button disabled={loading} onClick={reset}><X/>新问题</button>
             </div></div>
           <p className="asked">{question}</p>
-          {loading && <div className="notice" role="status"><LoaderCircle className="spin"/>正在检索报告并核对引文…</div>}
-          {error && <div role="alert" className="notice error">{error}</div>}
-          {answer?.facts.map((fact,i)=><article key={i}>
-            <h3>{fact.name}<small>{fact.code}</small><span>{fact.year} 年</span></h3>
-            <p>{fact.claim}</p>
-            <button className="quote" onClick={()=>setSelected(fact)}>
-              <q>{fact.quote}</q>
-              <span><FileSearch/>{fact.title} · {fact.section}<strong>PDF 第 {fact.page} 页 <ArrowUpRight/></strong></span>
-            </button>
-          </article>)}
-          {answer?.message && <div className="notice">{answer.message}</div>}
-          {pipeline && showPanel && <PipelinePanel pipeline={pipeline} onOpenPage={openPage}/>}
+          {result && result.phase==='loading' && <StageStrip stages={result.stages}/>}
+          {result?.phase==='error' && <div role="alert" className="notice error">
+            {result.error}
+            {result.text && <p className="partial">回答可能不完整，可重试。</p>}
+            <button className="retry" onClick={()=>ask(question)}><RotateCcw size={14}/>重试</button>
+          </div>}
+          {showAnswer && <RichAnswer text={result!.text} citations={result!.facts}
+            onJump={jump} loading={result!.phase==='loading'}/>}
+          {result?.phase==='done' && result.message && <div className="notice">{result.message}</div>}
+          {Boolean(result?.facts.length) && <div className="sources">
+            <h3>参考来源</h3>
+            {result!.facts.map((fact, i) => {
+              const n = i+1
+              return <div key={n} id={`cite-${n}`}
+                className={'cite'+(cited(n)?' appear':'')+(flashMark===n?' flash':'')}>
+                <span className="no">[{n}]</span>
+                <div>
+                  <button className="where" onClick={()=>setSelected(fact)}>
+                    {fact.name}（{fact.code}）{fact.year} 年 · PDF 第 {fact.page} 页 <ArrowUpRight size={13}/>
+                  </button>
+                  <p>{fact.claim}</p>
+                </div>
+              </div>
+            })}
+          </div>}
+          {result?.phase==='done' && pipeline && showPanel && <PipelinePanel pipeline={pipeline} onOpenPage={openPage}/>}
         </section>}
       </div>
       <SiteFooter note="回答仅依据已启用的报告生成，重要信息请核对 PDF 原页。"/>
