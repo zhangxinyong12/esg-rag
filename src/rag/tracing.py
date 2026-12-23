@@ -75,6 +75,11 @@ def _metadata(pipeline, index, status, duration_ms, facts):
     meta["candidates_recall"] = (stages.get("recall") or {}).get("total")
     meta["candidates_rerank"] = len((stages.get("rerank") or {}).get("candidates") or [])
     meta["candidates_facts"] = len(facts)
+    routing_stage = stages.get("routing") or {}
+    if routing_stage.get("route"):
+        meta["routing_route"] = routing_stage["route"]
+    if routing_stage.get("floor"):
+        meta["floor_triggered"] = bool(routing_stage["floor"].get("triggered"))
     return {k: v for k, v in meta.items() if v is not None}
 
 

@@ -78,6 +78,8 @@ services:
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       LANGFUSE_TRACING_ENABLED: ${LANGFUSE_TRACING_ENABLED:-}
       LANGFUSE_OTLP_ENDPOINT: ${LANGFUSE_OTLP_ENDPOINT:-http://host.docker.internal:3001/api/public/otel}
+      # 安全层分数门槛（可选）：留空用内置保守缺省，0 关闭，见 README 配置表。
+      ROUTING_SCORE_FLOOR: ${ROUTING_SCORE_FLOOR:-}
       <<: *bailian
     volumes:
       - ${ESG_HOME:-./.rag/stack}/keys/app:/run/db:ro

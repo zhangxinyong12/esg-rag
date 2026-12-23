@@ -116,6 +116,7 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 | `LANGFUSE_DOCKER_HOST` | 否 | 容器内访问 Langfuse 的地址（默认本机回环映射） | 自定 | `http://host.docker.internal:3001` |
 | `LANGFUSE_TRACING_ENABLED` | 否 | 线上问答埋点开关：缺省启用，设为 `false`/`0`/`no`/`off` 关闭；密钥缺失时自动禁用 | 自定 | `false` |
 | `LANGFUSE_OTLP_ENDPOINT` | 否 | api 上报埋点的 OTLP 基准地址；Compose 缺省指向 `host.docker.internal:3001`，改 Langfuse 端口时需同步调整 | 自定 | `http://host.docker.internal:3001/api/public/otel` |
+| `ROUTING_SCORE_FLOOR` | 否 | 安全层分数门槛：召回融合最高分低于阈值即判超范围并返回客服话术（跳过重排与生成）；缺省 `0.016`（保守值，宁漏拦不误伤），`0` 关闭 | 自定 | `0.02` |
 | `SITE_URL` | 否 | 对外访问地址，web 镜像构建期注入，决定 sitemap/robots/OG 绝对地址；公网部署应设为实际域名 | 自定 | `https://esg.daydayago.top` |
 
 安全约定：`.env` 与 `.rag/` 已在 `.gitignore` 与 `.dockerignore` 中排除，绝不提交或进入镜像；一次性登录码、访问令牌与完整配置不要粘贴到工单或聊天。多实例隔离见 [RAG.md](RAG.md) 的备份与恢复章节。

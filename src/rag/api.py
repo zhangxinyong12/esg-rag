@@ -180,8 +180,14 @@ def ask(body: Question):
                         return respond(trace, [], outcome["message"], debug=body.debug)
                     try:
                         vector = search.prepare(bailian.DEFAULT, [q], trace=trace)[0]
+                        floor = routing.score_floor()
                         # Web 检索恒经重排（Question 已无 rerank 参数）；CLI/评测经 --rerank 自行控制。
-                        hits = search.rank(q, filters, vector, rerank=True, k=8, trace=trace)
+                        hits = search.rank(q, filters, vector, rerank=True, k=8, trace=trace,
+                                           floor=floor)
+                        if routing.off_scope(hits, floor):
+                            # 召回后分数门槛判超范围：跳过重排与生成，返回客服话术。
+                            outcome.update(status="off_scope", message=routing.REPLY_OFF_SCOPE)
+                            return respond(trace, [], routing.REPLY_OFF_SCOPE, debug=body.debug)
                         if not hits:
                             outcome.update(status="empty_recall", message=EMPTY)
                             return respond(trace, [], EMPTY, debug=body.debug)

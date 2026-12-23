@@ -85,6 +85,7 @@ export function PipelinePanel({pipeline, onOpenPage}:{pipeline:Pipeline; onOpenP
         {s.routing.route === 'pass'
           ? <p className="row">判定为常规检索问题，继续后续流程。</p>
           : <p className="row">命中规则「{s.routing.matched}」，返回固定客服话术，未执行检索与生成。</p>}
+        {s.routing.floor && <p className="row muted">分数门槛：最高融合分 {score(s.routing.floor.top_score)} · 阈值 {score(s.routing.floor.threshold)} · {s.routing.floor.triggered ? '低于阈值，判定超范围，已跳过重排与生成。' : '通过。'}</p>}
       </div>
     </details>}
     {s.scope && <details>

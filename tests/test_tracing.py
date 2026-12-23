@@ -155,6 +155,8 @@ class SendTests(TracingEnv, unittest.TestCase):
     def pipeline(self):
         t = PipelineTrace()
         t.stages.update({
+            "routing": {"ms": 0.1, "route": "pass",
+                        "floor": {"top_score": 0.0328, "threshold": 0.016, "triggered": False}},
             "scope": {"ms": 0.5, "companies": ["600519"], "years": [2025]},
             "embed": {"ms": 1.0, "model": "m", "cached": False, "usage": {"total": 12, "output": 0}},
             "recall": {"ms": 2.0, "total": 42, "candidates": [{"text": CHUNK_TEXT}]},
@@ -195,6 +197,8 @@ class SendTests(TracingEnv, unittest.TestCase):
         self.assertEqual(attrs["langfuse.trace.metadata.duration_ms"], "123.45")
         self.assertEqual(attrs["langfuse.trace.metadata.stage_scope_ms"], "0.5")
         self.assertEqual(attrs["langfuse.trace.metadata.stage_generate_ms"], "8.0")
+        self.assertEqual(attrs["langfuse.trace.metadata.routing_route"], "pass")
+        self.assertEqual(attrs["langfuse.trace.metadata.floor_triggered"], "false")
         self.assertEqual(attrs["langfuse.trace.metadata.cached_embed"], "false")
         self.assertEqual(attrs["langfuse.trace.metadata.cached_generate"], "true")
         self.assertEqual(attrs["langfuse.trace.metadata.usage_embed_total"], "12")

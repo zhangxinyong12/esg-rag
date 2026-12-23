@@ -6,9 +6,24 @@
 覆盖）；生成后输出过滤把含提示词指纹的回答整条替换（prompt_leak）。
 """
 
+import logging
 import os
 import re
+import threading
 from collections import namedtuple
+
+# 与 api.py / tracing.py 同一口径，容器日志（uvicorn）内可见。
+logger = logging.getLogger("uvicorn.error")
+_warned_floor = False
+_warn_lock = threading.Lock()
+
+
+def _warn_floor_once(message):
+    global _warned_floor
+    with _warn_lock:
+        if not _warned_floor:
+            _warned_floor = True
+            logger.warning("%s", message)
 
 # —— 客服话术：统一专业口径——说明助手定位与可答范围，不透露内部细节，不 joke 不引流。 ——
 
@@ -60,3 +75,28 @@ def classify(question):
         if pattern.search(question):
             return Route(kind, pattern.pattern, reply)
     return None
+
+
+# —— 召回后分数门槛。RRF 融合分在域内/域外自然语言之间高度重叠（2026-12-23 线上实测
+# 11 个真实样本：域内最低 0.0164、域外自然语言最高 0.0311，仅零重叠 gibberish 落到
+# 0.016 以下），缺省因此保守取 0.016——语义为「任一通道都进不了前二」才判超范围，
+# 宁漏拦不误伤；生产部署可按自家召回分布经 env 上调。
+DEFAULT_SCORE_FLOOR = 0.016
+
+
+def score_floor():
+    """ROUTING_SCORE_FLOOR 覆盖门槛：非法值回退缺省并告警一次；<=0 视为关闭（返回 None）。"""
+    raw = (os.environ.get("ROUTING_SCORE_FLOOR") or "").strip()
+    if not raw:
+        return DEFAULT_SCORE_FLOOR
+    try:
+        value = float(raw)
+    except ValueError:
+        _warn_floor_once(f"ROUTING_SCORE_FLOOR 非法（{raw}），回退缺省 {DEFAULT_SCORE_FLOOR}")
+        return DEFAULT_SCORE_FLOOR
+    return value if value > 0 else None  # 0 即关闭门槛
+
+
+def off_scope(hits, floor):
+    """门槛判定：全部候选的最高 RRF 融合分低于阈值即判超范围；未启用或空召回不拦。"""
+    return bool(hits) and floor is not None and max(h.scores["rrf"] for h in hits) < floor
