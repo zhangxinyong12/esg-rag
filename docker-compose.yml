@@ -72,6 +72,12 @@ services:
     environment:
       ESG_DB_ROLE: app
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # 线上问答埋点（可选）：密钥缺失自动禁用；默认指向宿主机 Langfuse 的 OTLP 接口，
+      # 修改 LANGFUSE_DOCKER_HOST 端口时需同步设置 LANGFUSE_OTLP_ENDPOINT。
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_TRACING_ENABLED: ${LANGFUSE_TRACING_ENABLED:-}
+      LANGFUSE_OTLP_ENDPOINT: ${LANGFUSE_OTLP_ENDPOINT:-http://host.docker.internal:3001/api/public/otel}
       <<: *bailian
     volumes:
       - ${ESG_HOME:-./.rag/stack}/keys/app:/run/db:ro

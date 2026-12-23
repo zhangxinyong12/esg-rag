@@ -73,7 +73,7 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 | 百炼 API Key（`DASHSCOPE_API_KEY`） | 必需 | 北京地域；向量/生成/OCR 按公开原价计费，见 [费用](#费用与数据范围) |
 | 磁盘空间 | 必需 | 最小样本 <100 MB；80 份全量原件约 5—15 GB（建议放数据盘） |
 | MinerU API Token（`MINERU_API_TOKEN`） | 可选 | 仅官方精准解析（mineru 索引）需要 |
-| 本机 Langfuse 实例 + 项目密钥 | 可选 | 仅实验同步；无凭据时本地评测完全可用，见 [docs/LANGFUSE.md](docs/LANGFUSE.md) |
+| 本机 Langfuse 实例 + 项目密钥 | 可选 | 实验同步与线上问答埋点；无凭据时两者自动关闭，问答与评测完全可用，见 [docs/LANGFUSE.md](docs/LANGFUSE.md) |
 
 宿主机无需安装 Node、Python 或 PostgreSQL；所有构建在容器内完成。
 
@@ -88,8 +88,10 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 | `ESG_INDEX` | 否 | 当前索引：`baseline`（PDF 文本）/ `mineru`（结构切片）/ `family`（父子分块） | 自定 | `baseline` |
 | `ESG_HOME` | 否 | 数据库、凭据目录、备份与实验输出位置 | 自定 | `./.rag/stack` |
 | `MINERU_API_TOKEN` | 否 | MinerU 官方精准解析 | [mineru.net API 管理页](https://mineru.net/apiManage/docs) | `eyJ…` |
-| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | 否 | 本机 Langfuse 项目密钥，仅 sync 服务消费 | 自托管实例项目设置，见 [docs/LANGFUSE.md](docs/LANGFUSE.md) | `pk-lf-…` / `sk-lf-…` |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | 否 | 本机 Langfuse 项目密钥，sync 实验同步与 api 线上问答埋点共用 | 自托管实例项目设置，见 [docs/LANGFUSE.md](docs/LANGFUSE.md) | `pk-lf-…` / `sk-lf-…` |
 | `LANGFUSE_DOCKER_HOST` | 否 | 容器内访问 Langfuse 的地址（默认本机回环映射） | 自定 | `http://host.docker.internal:3001` |
+| `LANGFUSE_TRACING_ENABLED` | 否 | 线上问答埋点开关：缺省启用，设为 `false`/`0`/`no`/`off` 关闭；密钥缺失时自动禁用 | 自定 | `false` |
+| `LANGFUSE_OTLP_ENDPOINT` | 否 | api 上报埋点的 OTLP 基准地址；Compose 缺省指向 `host.docker.internal:3001`，改 Langfuse 端口时需同步调整 | 自定 | `http://host.docker.internal:3001/api/public/otel` |
 | `SITE_URL` | 否 | 对外访问地址，web 镜像构建期注入，决定 sitemap/robots/OG 绝对地址；公网部署应设为实际域名 | 自定 | `https://esg.daydayago.top` |
 
 安全约定：`.env` 与 `.rag/` 已在 `.gitignore` 与 `.dockerignore` 中排除，绝不提交或进入镜像；一次性登录码、访问令牌与完整配置不要粘贴到工单或聊天。多实例隔离见 [RAG.md](RAG.md) 的备份与恢复章节。

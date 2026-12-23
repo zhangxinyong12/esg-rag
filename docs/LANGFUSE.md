@@ -1,10 +1,29 @@
-# Langfuse 实验同步（可选）
+# Langfuse 集成（可选）
 
-本项目只把已冻结实验的脱敏摘要（不可逆哈希、分块策略、版本号与数字指标）同步到**你自己的本机 Langfuse 实例**，用于在 Langfuse 界面查看配对实验。没有 Langfuse 时，本项目全部评测照常在本地完成——此集成完全可选。
+本项目与**你自己的本机 Langfuse 实例**的集成有两部分，均完全可选：线上问答埋点（每次 `/ask` 上报一条 trace，用于观测线上问答质量与成本）与已冻结实验的脱敏摘要同步（用于在 Langfuse 界面查看配对实验）。两者共用同一对项目密钥；没有 Langfuse 时，问答与评测照常进行——埋点自动禁用并告警一次，同步保留本地结果。
 
-- 同步代码只读取根目录 `.env` 中的 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY` 与 `LANGFUSE_DOCKER_HOST`，仅注入 Compose 的 `sync` 服务；不进前端、镜像、构建参数、日志与 Git。
+- 密钥只从根目录 `.env`（人工创建）读取并经 Compose 注入：`api` 服务消费 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、`LANGFUSE_TRACING_ENABLED` 与 `LANGFUSE_OTLP_ENDPOINT`，`sync` 服务消费 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY` 与 `LANGFUSE_DOCKER_HOST`；均不进前端、镜像、构建参数与 Git。
 - 默认目标为本机回环映射：宿主机 `http://localhost:3001`，容器内 `http://host.docker.internal:3001`。不会默认上报云端。
 - 项目不包含、不启动、不声明所有权于任何 Langfuse 部署；实例由你自己运行。
+
+## 线上问答埋点
+
+`api` 服务把每次 `/ask` 请求经裸 OTLP HTTP 接口上报为一条名为 `ask` 的 trace（复用实验同步的写入模式，无 SDK 依赖）：
+
+- **input**：问题原文与解析出的公司×报告年 scope。
+- **output**：回答 message 与 facts 摘要（claim、公司、年度、PDF 物理页）。
+- **metadata**（`langfuse.trace.metadata.*`，界面可过滤）：索引名、结果状态（`ok` / `no_facts` / `empty_recall` / `no_reports` / `scope_error` / `too_many_combos` / `upstream_error` / `busy`）、总耗时、8 个阶段耗时、向量/重排/生成的缓存命中与 token 用量、召回候选总数与重排候选数。
+- **隐私边界**：不上报候选块正文、引文原文、prompt 与模型原始返回，只含问题、解析范围与上述摘要字段；密钥不进日志。
+- **隔离保证**：上报在响应返回后的后台线程进行，3 秒超时即弃，任何失败只记一条 `uvicorn.error` 日志——埋点的可用性与问答完全无关。密钥缺失或端点非法时自动禁用并告警一次（每进程一条）。
+
+配置变量：
+
+| 变量 | 缺省 | 说明 |
+|---|---|---|
+| `LANGFUSE_TRACING_ENABLED` | 启用 | 设为 `false`/`0`/`no`/`off` 显式关闭；留空或其他值均视为启用 |
+| `LANGFUSE_OTLP_ENDPOINT` | `http://127.0.0.1:3001/api/public/otel` | OTLP 基准地址（自动追加 `/v1/traces`）；Compose 为 api 注入 `http://host.docker.internal:3001/api/public/otel`，修改 Langfuse 端口时同步调整 |
+
+启用：`.env` 填入密钥后 `docker compose up -d api`（环境变量随容器注入，无需重建镜像）。真实密钥不进仓库；`.env.example` 仅含空占位与说明。真实端到端验证需一个可写的 Langfuse 实例：发起一次 `/ask` 后，在界面 Traces 页按 `langfuse.trace.metadata.status` 过滤核对 `ask` trace 的 input/output/metadata。
 
 ## 复用已有实例
 
@@ -56,6 +75,7 @@
 
 | 现象 | 原因与处理 |
 |---|---|
+| 日志出现 `langfuse 埋点发送失败` 或 `langfuse 埋点被拒 HTTP …` | 上报失败只记日志，不影响问答。检查实例是否启动、`LANGFUSE_OTLP_ENDPOINT` 的端口映射与密钥是否属于该项目；容器内地址应为 `host.docker.internal` 口径。 |
 | HTTP 401/403 | 密钥错误、已轮换或属于其他项目。核对 `.env` 中两个键无引号、无空格、无换行残留；轮换后更新 `.env` 并重跑（重跑按 ID 覆盖，不产生重复）。 |
 | `Connection refused` / 超时 | 实例未启动、端口映射不一致或防火墙拦截。先跑上面两条健康检查；Linux 见 `host.docker.internal` 说明。 |
 | 容器内 200、宿主机打不开 | Langfuse 仅映射在 `127.0.0.1`；这是安全的默认，浏览器访问 `http://localhost:3001` 即可。 |
