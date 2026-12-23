@@ -4,8 +4,10 @@
 门槛：融合分低于阈值→话术回答且跳过重排与生成；env 可覆盖阈值。
 过滤：生成内容含提示词指纹→整条替换；不含→原样。
 """
+import csv
 import os
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -15,6 +17,8 @@ from src.rag.pipeline_trace import PipelineTrace
 
 from test_api_pipeline import FACT, ROWS, Q
 from test_pipeline_trace import fake_search
+
+CALIBRATION_CSV = Path(__file__).resolve().parents[1] / "docs" / "routing-calibration.csv"
 
 # 单通道 rank-1 的融合分：1/61，保留 4 位小数。
 LOW_ROWS = dict(bm25=[],
@@ -143,6 +147,24 @@ class FloorConfigTests(unittest.TestCase):
         self.assertTrue(routing.off_scope(hits, 0.017))
         self.assertFalse(routing.off_scope([], 0.017))     # 空召回走 empty_recall，非门槛
         self.assertFalse(routing.off_scope(hits, None))    # 门槛关闭
+
+
+class CalibrationDataTests(unittest.TestCase):
+    """docs/routing-calibration.csv 是门槛缺省值的调参依据：清单与缺省语义必须保持一致。"""
+
+    def test_default_floor_passes_every_scored_sample(self):
+        with open(CALIBRATION_CSV, encoding="utf-8-sig") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 12)  # 9 例到达门槛层 + 3 例被范围解析先行拒绝
+        scored = [r for r in rows if r["top_rrf"]]
+        self.assertEqual(len(scored), 9)
+        for r in scored:
+            # 宁漏拦不误伤：缺省门槛对全部有分样本不触发，调参时低于缺省即需复核阈值。
+            self.assertGreaterEqual(float(r["top_rrf"]), routing.DEFAULT_SCORE_FLOOR,
+                                    r["question"])
+        for r in rows:
+            self.assertIn(r["category"], ("in_domain", "out_domain", "gibberish", "scope_rejected"))
+            self.assertIn(r["judgment"], ("pass", "scope_error"))
 
 
 class FloorPipelineTests(unittest.TestCase):

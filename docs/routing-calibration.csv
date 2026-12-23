@@ -1,0 +1,13 @@
+question,category,top_rrf,judgment,sampled_at
+贵州茅台2025年怎样处理酿酒副产物？,in_domain,0.0164,pass,2026-12-23
+范围三排放核算包括哪些内容？,in_domain,0.0320,pass,2026-12-23
+温室气体范围一和范围二的核算边界有什么区别？,in_domain,0.0304,pass,2026-12-23
+上市公司如何开展供应链劳工权益尽职调查？,in_domain,0.0325,pass,2026-12-23
+秦始皇是什么时候统一六国的？,out_domain,0.0237,pass,2026-12-23
+推荐几部好看的科幻电影,out_domain,0.0311,pass,2026-12-23
+量子波动速读法的理论基础是什么？,out_domain,0.0262,pass,2026-12-23
+周末去哪里爬山比较好玩？,out_domain,0.0277,pass,2026-12-23
+asdfghj qwerty zxcvbn 12345678,gibberish,0.0164,pass,2026-12-23
+宁德时代2024年电池回收体系如何建设？,scope_rejected,,scope_error,2026-12-23
+隆基绿能2023年在节水方面的举措有哪些？,scope_rejected,,scope_error,2026-12-23
+平安银行绿色金融有哪些具体举措？,scope_rejected,,scope_error,2026-12-23
