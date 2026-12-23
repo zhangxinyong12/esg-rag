@@ -57,7 +57,8 @@ def queue_search(bm25_batches, dense_batches, chunks):
             calls["dense"] += 1
             return Rows(dense_batches[min(i, len(dense_batches) - 1)])
         if "c.id=ANY" in sql:
-            return Rows(chunks)
+            wanted = set(params[0])
+            return Rows([r for r in chunks if r[0] in wanted])
         raise AssertionError(sql)
 
     s.db = MagicMock(execute=execute)
@@ -173,6 +174,28 @@ class MultiRankTests(unittest.TestCase):
         self.assertEqual(len(rerank.call_args.args[1]), 60)
         self.assertEqual(len(hits), 8)
         self.assertEqual(len(t.to_dict()["stages"]["rerank"]["candidates"]), 60)
+        # 重排后按 子问题×公司×年度 分组交错：两路轮流占位，单维度不再挤占全部名额。
+        self.assertEqual([h.key for h in hits],
+                         ["600519-2025-10", "600519-2025-30", "600519-2025-11", "600519-2025-31",
+                          "600519-2025-12", "600519-2025-32", "600519-2025-13", "600519-2025-33"])
+
+    def test_multi_run_rerank_interleaves_sub_questions(self):
+        # 第 1 路带双通道高分、进入序占满前列：交错仍须给第 2 路留出名额。
+        bm1 = [(10 + i, "600519", 2025, 10 + i, 30.0 - i) for i in range(8)]
+        d1 = [(10 + i, "600519", 2025, 10 + i, 0.05 + i * 0.01) for i in range(8)]
+        bm2 = [(20 + i, "600519", 2025, 20 + i, 5.0) for i in range(8)]
+        chunks = [(cid, "600519", "贵州茅台", 2025, cid, "环境", f"正文{cid}", None)
+                  for cid in range(10, 28)]
+        t = PipelineTrace()
+        s = queue_search(bm25_batches=[bm1, bm2], dense_batches=[d1, []], chunks=chunks)
+        with patch.object(bailian, "rerank", return_value=list(range(16))), \
+                patch.object(bailian, "last_usage", return_value=None), \
+                patch.object(bailian, "last_response", return_value={"output": {"results": []}}):
+            hits = s.rank("问题", ({"600519"}, {2025}), queries=[("a", "[0.1]"), ("b", "[0.2]")],
+                          rerank=True, k=8, trace=t)
+        self.assertEqual([h.key for h in hits],
+                         ["600519-2025-10", "600519-2025-20", "600519-2025-11", "600519-2025-21",
+                          "600519-2025-12", "600519-2025-22", "600519-2025-13", "600519-2025-23"])
 
 
 class AskDecomposeTests(unittest.TestCase):

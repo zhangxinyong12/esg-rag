@@ -174,6 +174,7 @@ class Search:
             return interleave(ranked), values_map, bm25_scores, dense_scores
 
         runs = list(queries) if queries is not None else [(original, vector)]
+        run_at = None  # 多路时与 candidates 对齐的「保留分所在路」序号，重排交错按子问题分组
         with trace.stage("recall") if trace else nullcontext():
             fused, rrf_values, bm25_scores, dense_scores = [], {}, {}, {}
             if queries is None:
@@ -182,15 +183,15 @@ class Search:
             else:
                 # 多路召回（查询分解）：逐路召回后按块 id 去重合并，保留最高 RRF 分与该路分数快照。
                 merged, order_seen = {}, []
-                for run_q, run_v in runs:
+                for run_idx, (run_q, run_v) in enumerate(runs):
                     run_fused, run_rrf, run_bm25, run_dense = run_once(run_q, run_v)
                     for cid in run_fused:
                         score = run_rrf[cid]
                         if cid not in merged:
-                            merged[cid] = (score, run_bm25.get(cid), run_dense.get(cid))
+                            merged[cid] = (score, run_bm25.get(cid), run_dense.get(cid), run_idx)
                             order_seen.append(cid)
                         elif score > merged[cid][0]:
-                            merged[cid] = (score, run_bm25.get(cid), run_dense.get(cid))
+                            merged[cid] = (score, run_bm25.get(cid), run_dense.get(cid), run_idx)
                 fused = order_seen  # 去重后候选总数与并列时的稳定基准序
                 ids = sorted(fused, key=lambda c: -merged[c][0])[:60 if rerank else k]
                 rrf_values = {cid: merged[cid][0] for cid in fused}
@@ -212,6 +213,8 @@ class Search:
                 SELECT c.id,r.code,r.name,r.year,c.page,c.section,c.body,{parent}
                 FROM chunks c JOIN reports r ON r.id=c.report_id WHERE r.enabled AND c.id=ANY(%s)""", (fetch_ids,))}
             candidates = [chunks[i] for i in ids if i in chunks]
+            if queries is not None:
+                run_at = [merged[cid][3] for cid in ids if cid in chunks]
             if trace:
                 entries = []
                 for cid in shown:
@@ -240,7 +243,9 @@ class Search:
                 buckets = defaultdict(list)
                 for i in order:
                     c = entered[i]
-                    buckets[group(c.code, c.year)].append(c)
+                    # 分解多路按 子问题×公司×年度 分组交错：每个子问题都有名额进入上下文。
+                    key = ((run_at[i],) + group(c.code, c.year)) if run_at else group(c.code, c.year)
+                    buckets[key].append(c)
                 candidates = interleave(buckets.values())
             if trace:
                 # 重排分取自百炼原始响应；用量为 None 即本次命中缓存。
