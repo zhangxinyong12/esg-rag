@@ -150,6 +150,9 @@ class FloorPipelineTests(unittest.TestCase):
         st = t.to_dict()["stages"]
         self.assertEqual(st["routing"]["floor"],
                          {"top_score": round(1 / 61, 4), "threshold": 0.017, "triggered": True})
+        # 触发门槛也如实记录召回产物：面板③与 Langfuse candidates_recall 不缺数据。
+        self.assertEqual(st["recall"]["total"], 1)
+        self.assertEqual(st["recall"]["candidates"][0]["key"], "600519-2025-41")
         self.assertNotIn("rerank", st)  # 未执行即不落阶段（与空召回先例一致）
         rerank.assert_not_called()
         self.assertEqual([h.key for h in hits], ["600519-2025-41"])

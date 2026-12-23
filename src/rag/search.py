@@ -185,16 +185,6 @@ class Search:
                 SELECT c.id,r.code,r.name,r.year,c.page,c.section,c.body,{parent}
                 FROM chunks c JOIN reports r ON r.id=c.report_id WHERE r.enabled AND c.id=ANY(%s)""", (fetch_ids,))}
             candidates = [chunks[i] for i in ids if i in chunks]
-            if floor is not None and candidates:
-                # 召回后分数门槛：最高融合分低于阈值判超范围，跳过重排。
-                # 判定依据如实入面板第⓪步；跳过与否由调用方按同一规则（routing.off_scope）决定。
-                top = max(c.scores["rrf"] for c in candidates)
-                below = top < floor
-                if trace:
-                    trace.set("routing", floor={"top_score": _round4(top),
-                                                "threshold": floor, "triggered": below})
-                if below:
-                    return candidates[:k]
             if trace:
                 entries = []
                 for cid in fused[:20]:
@@ -205,6 +195,16 @@ class Search:
                                         name=c.name, code=c.code, year=c.year, page=c.page,
                                         section=c.section, scores=c.scores, text=c.text[:200]))
                 trace.set("recall", candidates=entries, total=len(fused))
+            if floor is not None and candidates:
+                # 召回后分数门槛：最高融合分低于阈值判超范围，跳过重排。
+                # 判定依据如实入面板第⓪步；跳过与否由调用方按同一规则（routing.off_scope）决定。
+                top = max(c.scores["rrf"] for c in candidates)
+                below = top < floor
+                if trace:
+                    trace.set("routing", floor={"top_score": _round4(top),
+                                                "threshold": floor, "triggered": below})
+                if below:
+                    return candidates[:k]
         if rerank and candidates:
             entered = candidates  # 重排前的融合进入序
             with trace.stage("rerank") if trace else nullcontext():
