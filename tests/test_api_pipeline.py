@@ -48,7 +48,8 @@ class AskPipelineTests(unittest.TestCase):
         p = traced["pipeline"]
         self.assertEqual(p["version"], 1)
         self.assertEqual(set(p["stages"]),
-                         {"scope", "embed", "recall", "rerank", "context", "prompt", "generate", "verify"})
+                         {"routing", "scope", "embed", "recall", "rerank", "context",
+                          "prompt", "generate", "verify"})
         # 检索恒经重排：④ 恒为启用态并携带重排分与顺序对照。
         st = p["stages"]["rerank"]
         self.assertTrue(st["enabled"])

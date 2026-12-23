@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import admin, bailian, tracing
+from . import admin, bailian, routing, tracing
 from .corpus import source_path
 from .database import connect, INDEX
 from .index import digest
@@ -149,6 +149,15 @@ def ask(body: Question):
     outcome = {"status": "error", "scope": ([], []), "facts": [], "message": ""}
     try:
         try:
+            # 第⓪步意图路由：meta/闲聊命中即返回客服话术，完全跳过 ①-⑧。
+            with trace.stage("routing"):
+                route = routing.classify(q)
+                if route:
+                    trace.set("routing", route="safe_reply", kind=route.kind,
+                              matched=route.matched)
+                    outcome.update(status="routed_meta", message=route.reply)
+                    return respond(trace, [], route.reply, debug=body.debug)
+                trace.set("routing", route="pass")
             filters = codes, years = scope(q, body.companies, body.years, trace=trace)
         except ValueError as exc:
             outcome.update(status="scope_error", message=str(exc))

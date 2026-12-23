@@ -1,9 +1,10 @@
-"""问答全过程收集器。debug 模式记录 8 个阶段（scope/embed/recall/rerank/context/prompt/generate/verify）
-的中间产物与耗时；只增不改——不参与任何检索或生成决策，trace 为 None 时路径与现状完全一致。"""
+"""问答全过程收集器。debug 模式记录第⓪步意图路由（routing）与 8 个阶段
+（scope/embed/recall/rerank/context/prompt/generate/verify）的中间产物与耗时；
+只增不改——不参与任何检索或生成决策，trace 为 None 时路径与现状完全一致。"""
 import time
 
 VERSION = 1
-STAGES = ("scope", "embed", "recall", "rerank", "context", "prompt", "generate", "verify")
+STAGES = ("routing", "scope", "embed", "recall", "rerank", "context", "prompt", "generate", "verify")
 
 
 class _Stage:

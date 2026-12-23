@@ -66,7 +66,7 @@ export function Preview({report, initial, close}:{report:Report;initial:number;c
   </dialog>
 }
 
-// 问答全过程面板：按 8 步折叠展示 /ask debug 响应中的中间产物；只读，不影响检索与生成。
+// 问答全过程面板：按 ⓪+8 步折叠展示 /ask debug 响应中的中间产物；只读，不影响检索与生成。
 const ms = (st:{ms?:number}) => st.ms==null ? '' : ` · ${Math.round(st.ms)} ms`
 const score = (v:number|null|undefined) => v==null ? '—' : v.toFixed(4)
 
@@ -79,6 +79,14 @@ export function PipelinePanel({pipeline, onOpenPage}:{pipeline:Pipeline; onOpenP
     return r ? `${r.name}（${r.code}）${r.year} 年 · 第 ${r.page} 页 · ${r.section}` : key }
   return <section className="pipeline" aria-label="问答全过程">
     <p className="hint">本页展示这次问答的真实中间过程，仅供理解与核查；刷新后不保留。</p>
+    {s.routing && <details>
+      <summary>⓪ 意图路由 · {s.routing.route === 'pass' ? '常规问题 · 通过' : `命中（${s.routing.kind}）· 返回客服话术`}{ms(s.routing)}</summary>
+      <div className="rows">
+        {s.routing.route === 'pass'
+          ? <p className="row">判定为常规检索问题，继续后续流程。</p>
+          : <p className="row">命中规则「{s.routing.matched}」，返回固定客服话术，未执行检索与生成。</p>}
+      </div>
+    </details>}
     {s.scope && <details>
       <summary>① 范围解析 · {s.scope.companies?.length ?? 0} 家公司 × {s.scope.years?.length ?? 0} 个年度{ms(s.scope)}</summary>
       <div className="rows">
