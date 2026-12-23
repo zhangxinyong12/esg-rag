@@ -12,7 +12,7 @@
 
 - **input**：问题原文与解析出的公司×报告年 scope。
 - **output**：回答 message 与 facts 摘要（claim、公司、年度、PDF 物理页）。
-- **metadata**（`langfuse.trace.metadata.*`，界面可过滤）：索引名、结果状态（`ok` / `no_facts` / `empty_recall` / `no_reports` / `scope_error` / `too_many_combos` / `upstream_error` / `busy` / `routed_meta` / `off_scope` / `leak_filtered`）、总耗时、第⓪步意图路由与 8 个阶段耗时、向量/重排/生成的缓存命中与 token 用量、召回候选总数与重排候选数、安全层判定（`routing_route` / `floor_triggered` / `leak_filtered`，见下节）。
+- **metadata**（`langfuse.trace.metadata.*`，界面可过滤）：索引名、结果状态（`ok` / `no_facts` / `empty_recall` / `no_reports` / `scope_error` / `too_many_combos` / `upstream_error` / `busy` / `routed_meta` / `off_scope` / `leak_filtered`）、总耗时、第⓪步路由、查询分解与 8 个阶段耗时、向量/重排/生成的缓存命中与 token 用量、召回候选总数（分解多路为去重合并后候选数，`recall.runs` 记录路数）与重排候选数、安全层判定（`routing_route` / `floor_triggered` / `leak_filtered`，见下节）、查询分解子问题数组（`sub_queries`）与回退标记（`decompose_fallback`，触发才出现；分解提示词为代码常量 `DECOMPOSE_PROMPT`，不进 payload）。
 - **子观测（成本）**：trace 下随流水线附带至多三条 `GENERATION` 类型子观测——嵌入 / 重排 / 生成，各带模型名（`gen_ai.request.model`）与结构化用量（`gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` / `gen_ai.usage.total_tokens`）及阶段时长。Langfuse 成本引擎只认 GENERATION 观测上的结构化用量；缓存命中的阶段没有本次用量，也就没有对应子观测。
 - **隐私边界**：不上报候选块正文、引文原文、prompt 与模型原始返回，只含问题、解析范围、上述摘要字段与子观测中的模型名/数值用量；密钥不进日志。
 - **隔离保证**：上报在响应返回后的后台线程进行，3 秒超时即弃，任何失败只记一条 `uvicorn.error` 日志——埋点的可用性与问答完全无关。密钥缺失或端点非法时自动禁用并告警一次（每进程一条）。

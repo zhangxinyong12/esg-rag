@@ -158,6 +158,9 @@ class SendTests(TracingEnv, unittest.TestCase):
             "routing": {"ms": 0.1, "route": "pass",
                         "floor": {"top_score": 0.0328, "threshold": 0.016, "triggered": False}},
             "scope": {"ms": 0.5, "companies": ["600519"], "years": [2025]},
+            "decompose": {"ms": 4.0, "sub_queries": ["员工数量", "净利润（净收入）"],
+                          "fallback": False, "model": bailian.CHAT, "cached": False,
+                          "usage": {"total": 100, "output": 30}},
             "embed": {"ms": 1.0, "model": "m", "cached": False, "usage": {"total": 12, "output": 0}},
             "recall": {"ms": 2.0, "total": 42, "candidates": [{"text": CHUNK_TEXT}]},
             "rerank": {"ms": 3.0, "enabled": True, "cached": False, "usage": {"total": 7, "output": 3},
@@ -201,6 +204,9 @@ class SendTests(TracingEnv, unittest.TestCase):
         self.assertEqual(attrs["langfuse.trace.metadata.routing_route"], "pass")
         self.assertEqual(attrs["langfuse.trace.metadata.floor_triggered"], "false")
         self.assertEqual(attrs["langfuse.trace.metadata.leak_filtered"], "true")
+        self.assertEqual(attrs["langfuse.trace.metadata.sub_queries"],
+                         '["员工数量", "净利润（净收入）"]')  # 子问题数组进 metadata
+        self.assertNotIn("langfuse.trace.metadata.decompose_fallback", attrs)
         self.assertEqual(attrs["langfuse.trace.metadata.cached_embed"], "false")
         self.assertEqual(attrs["langfuse.trace.metadata.cached_generate"], "true")
         self.assertEqual(attrs["langfuse.trace.metadata.usage_embed_total"], "12")
@@ -241,6 +247,9 @@ class ChildObservationTests(TracingEnv, unittest.TestCase):
         t = PipelineTrace()
         t.stages.update({
             "scope": {"ms": 0.5},
+            # 分解调用带模型与用量但不进成本子观测清单：只记 metadata，不新增子观测。
+            "decompose": {"ms": 4.0, "model": bailian.CHAT, "cached": False,
+                          "sub_queries": ["员工数量"], "usage": {"total": 100, "output": 30}},
             "embed": {"ms": 1.0, "model": bailian.DEFAULT, "cached": False,
                       "usage": {"total": 12, "output": 0}},
             "recall": {"ms": 2.0, "total": 42},

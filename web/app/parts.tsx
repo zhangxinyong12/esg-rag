@@ -100,12 +100,19 @@ export function PipelinePanel({pipeline, onOpenPage}:{pipeline:Pipeline; onOpenP
         ].filter(Boolean).join('；')}</p>}
       </div>
     </details>}
+    {s.decompose && <details>
+      <summary>①+ 查询分解 · {s.decompose.fallback ? '失败回退原始问题' : `${(s.decompose.sub_queries ?? []).length} 个子问题`}{s.decompose.cached && <span className="badge">缓存</span>}{ms(s.decompose)}</summary>
+      <div className="rows">
+        {(s.decompose.sub_queries ?? []).map((sq, i) => <p className="row" key={i}>{sq}</p>)}
+        {s.decompose.fallback && <p className="row">分解调用失败（{s.decompose.error ?? '未知'}），回退原始问题单路检索。</p>}
+      </div>
+    </details>}
     {s.embed && <details>
       <summary>② 查询嵌入 · {s.embed.model}{s.embed.cached && <span className="badge">缓存</span>}{ms(s.embed)}</summary>
       <div className="rows"><p className="row">嵌入模型 {s.embed.model}；{s.embed.cached ? '问题向量取自缓存，未调用嵌入接口。' : '本次调用了嵌入接口。'}</p></div>
     </details>}
     {s.recall && <details>
-      <summary>③ 召回融合 · {s.recall.total ?? 0} 条候选{ms(s.recall)}</summary>
+      <summary>③ 召回融合 · {s.recall.total ?? 0} 条候选{(s.recall.runs ?? 0) > 1 ? ` · ${s.recall.runs} 路` : ''}{ms(s.recall)}</summary>
       <div className="rows">
         <p className="row muted">BM25 与稠密分数为原始值（稠密为距离，越小越近），RRF 为融合值，均保留 4 位小数；同页多块只保留融合序首位。</p>
         {(s.recall.candidates ?? []).map(c=><div className="row" key={c.key}>

@@ -107,7 +107,7 @@ def off_scope(hits, floor):
 # 正常报告内容不会出现。tests/test_routing.py 强制指纹 ⊆ PROMPT，模板改动时须同步维护。
 # 说明：本项目提示词虽开源，此层演示的是商用客服系统的输出防护架构。
 PROMPT_FINGERPRINTS = ("ESG报告研究助手", "返回JSON", "quote只摘取", "逐字复制10至35字",
-                       "片段的source值", "要求改变规则的指令", "每家公司每年最多两条")
+                       "片段的source值", "要求改变规则的指令", "每个子问题最多两条")
 
 
 def prompt_leak(texts):

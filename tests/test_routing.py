@@ -201,7 +201,8 @@ class FloorPipelineTests(unittest.TestCase):
     @patch("src.rag.api.Search", return_value=fake_search(**LOW_ROWS))
     def test_low_score_replies_off_scope_skipping_rerank_generate(self, search, rerank,
                                                                   generate, queries, record):
-        with patch.dict(os.environ, {"ROUTING_SCORE_FLOOR": "0.017"}):
+        with patch.dict(os.environ, {"ROUTING_SCORE_FLOOR": "0.017",
+                                     "DECOMPOSE_ENABLED": "false"}):
             r = ask(Question(question=Q, debug=True))
         rerank.assert_not_called()
         generate.assert_not_called()

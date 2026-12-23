@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import admin, bailian, routing, tracing
+from . import admin, bailian, decompose, routing, tracing
 from .corpus import source_path
 from .database import connect, INDEX
 from .index import digest
@@ -179,11 +179,25 @@ def ask(body: Question):
                                        message="所选范围暂无已启用的报告，请调整公司或报告年度。")
                         return respond(trace, [], outcome["message"], debug=body.debug)
                     try:
-                        vector = search.prepare(bailian.DEFAULT, [q], trace=trace)[0]
+                        # 查询分解（① 范围解析之后）：复合问题拆子问题+同义扩展；失败/超时回退单路检索。
+                        texts = [q]
+                        if decompose.enabled():
+                            with trace.stage("decompose"):
+                                subs, error = decompose.plan(q)
+                                usage = bailian.usage_record()
+                                if subs and len(subs) > 1:
+                                    texts = subs
+                                trace.set("decompose", sub_queries=texts, fallback=subs is None,
+                                          error=error, model=bailian.CHAT,
+                                          cached=subs is not None and usage is None, usage=usage)
+                        vectors = search.prepare(bailian.DEFAULT, texts, trace=trace)
+                        # 单问题走原始单路路径（queries=None）；多路按子问题逐路召回。
+                        queries = list(zip(texts, vectors)) if len(texts) > 1 else None
                         floor = routing.score_floor()
                         # Web 检索恒经重排（Question 已无 rerank 参数）；CLI/评测经 --rerank 自行控制。
-                        hits = search.rank(q, filters, vector, rerank=True, k=8, trace=trace,
-                                           floor=floor)
+                        hits = search.rank(q, filters, None if queries else vectors[0],
+                                           rerank=True, k=8, trace=trace, floor=floor,
+                                           queries=queries)
                         if routing.off_scope(hits, floor):
                             # 召回后分数门槛判超范围：跳过重排与生成，返回客服话术。
                             outcome.update(status="off_scope", message=routing.REPLY_OFF_SCOPE)
@@ -191,7 +205,8 @@ def ask(body: Question):
                         if not hits:
                             outcome.update(status="empty_recall", message=EMPTY)
                             return respond(trace, [], EMPTY, debug=body.debug)
-                        facts, missing = grounded(q, hits, search, filters, trace=trace)
+                        facts, missing = grounded(q, hits, search, filters, trace=trace,
+                                                  sub_queries=texts if len(texts) > 1 else None)
                     except bailian.ServiceError as exc:
                         logger.warning("upstream unavailable: %s", exc)
                         outcome.update(status="upstream_error",

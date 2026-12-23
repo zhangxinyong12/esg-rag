@@ -80,6 +80,11 @@ def _metadata(pipeline, index, status, duration_ms, facts):
         meta["routing_route"] = routing_stage["route"]
     if routing_stage.get("floor"):
         meta["floor_triggered"] = bool(routing_stage["floor"].get("triggered"))
+    decompose_stage = stages.get("decompose") or {}
+    if decompose_stage.get("sub_queries"):
+        meta["sub_queries"] = decompose_stage["sub_queries"]
+    if decompose_stage.get("fallback"):
+        meta["decompose_fallback"] = True
     if (stages.get("generate") or {}).get("leak"):
         meta["leak_filtered"] = True
     return {k: v for k, v in meta.items() if v is not None}

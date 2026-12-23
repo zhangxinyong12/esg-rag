@@ -285,7 +285,7 @@ PROMPT = """你是中文ESG报告研究助手。只能依据给定片段回答�
 quote只摘取支持回答的连续短语，逐字复制10至35字。每条claim只陈述该片段直接支持的事实，
 不写编号、页码或文件名。只回答所问的具体做法，不补充相关但非所问的内容，不推测变化或因果。
 比较时先为每个被问及的公司和报告年各写一条，注明公司和报告年，尽量保留分支机构或项目名称。
-每家公司每年最多两条，合计最多六条。没有直接证据或前提不成立时只返回 {"facts":[]}。"""
+问题带子问题时按子问题取证，每个子问题最多两条；没有直接证据或前提不成立时只返回 {"facts":[]}。"""
 
 
 def _trace_block(search, c):
@@ -334,7 +334,7 @@ def context(search, hits, trace=None):
     return packed, sources, size
 
 
-def grounded(question, hits, search, filters, prepared=None, trace=None):
+def grounded(question, hits, search, filters, prepared=None, trace=None, sub_queries=None):
     # 已投用的 PDF 文本基线仍使用原有八页提示和响应缓存。预算仅属于冻结的 A/B 实验。
     if prepared is None and search.index == "baseline":
         # 快捷路径同样计阶段耗时，面板各阶段口径一致。
@@ -351,9 +351,11 @@ def grounded(question, hits, search, filters, prepared=None, trace=None):
             evidence, sources, size = context(search, hits, trace=trace)
     if not evidence:
         return [], []
+    payload = {"问题": question, "片段": evidence}
+    if sub_queries:
+        payload["子问题"] = sub_queries
     messages = [{"role": "system", "content": PROMPT},
-                {"role": "user", "content": json.dumps(
-                    {"问题": question, "片段": evidence}, ensure_ascii=False)}]
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
     if trace:
         trace.set("prompt", system=PROMPT, user=messages[1]["content"])
     with trace.stage("generate") if trace else nullcontext():
@@ -371,6 +373,8 @@ def grounded(question, hits, search, filters, prepared=None, trace=None):
     if not isinstance(facts, list):
         raise bailian.ServiceError("回答格式异常")
     checks = [] if trace else None
+    # 上限按子问题计：每个子问题最多 2 条（未分解时每公司每年仍为 2 条）。
+    pair_limit = 2 * len(sub_queries) if sub_queries else 2
 
     def record(key, quote_ok=False, page_ok=None):
         # 每条 fact 的校验结论如实入账；未执行到的检查记 None。
@@ -378,7 +382,7 @@ def grounded(question, hits, search, filters, prepared=None, trace=None):
             checks.append(dict(key=key, quote_ok=quote_ok, page_ok=page_ok, shown=False))
 
     with trace.stage("verify") if trace else nullcontext():
-        for fact in facts[:6]:
+        for fact in facts[:12]:
             if not isinstance(fact, dict):
                 record(None)
                 continue
@@ -394,7 +398,7 @@ def grounded(question, hits, search, filters, prepared=None, trace=None):
             if len(compact(quote)) < 6 or compact(quote) not in compact(c.text):
                 record(key)
                 continue
-            page_ok = None if covered.get((c.code, c.year), 0) >= 2 else search.source_contains(c, quote)
+            page_ok = None if covered.get((c.code, c.year), 0) >= pair_limit else search.source_contains(c, quote)
             record(key, quote_ok=True, page_ok=page_ok)
             if page_ok is not True:
                 continue

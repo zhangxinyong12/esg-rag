@@ -13,8 +13,9 @@ export type DroppedBlock = {key:string; report_id:number; page:number; section:s
 export type Verified = {key:string|null; quote_ok:boolean; page_ok:boolean|null; shown:boolean}
 export type RoutingStage = {route?:string; kind?:string; matched?:string; floor?:{top_score:number|null; threshold:number; triggered:boolean}; ms?:number}
 export type ScopeStage = {companies?:string[]; years?:number[]; basis?:{params:boolean; names:string[]; codes:string[]; years:number[]; ranges:[string,string][]}; error?:string; ms?:number}
+export type DecomposeStage = {sub_queries?:string[]; fallback?:boolean; error?:string|null; model?:string; cached?:boolean; usage?:{total:number; output:number}|null; ms?:number}
 export type EmbedStage = {model?:string; cached?:boolean; ms?:number}
-export type RecallStage = {candidates?:Recalled[]; total?:number; ms?:number}
+export type RecallStage = {candidates?:Recalled[]; total?:number; runs?:number; ms?:number}
 export type RerankStage = {enabled?:boolean; model?:string; cached?:boolean; candidates?:Reranked[]; ms?:number}
 export type ContextStage = {blocks?:ContextBlock[]; dropped?:DroppedBlock[]; tokens_estimate?:number; ms?:number}
 export type PromptStage = {system?:string; user?:string; ms?:number}
@@ -23,6 +24,7 @@ export type VerifyStage = {facts?:Verified[]; ms?:number}
 export type Pipeline = {version:number; stages:{
   routing?:RoutingStage
   scope?:ScopeStage
+  decompose?:DecomposeStage
   embed?:EmbedStage
   recall?:RecallStage
   rerank?:RerankStage
