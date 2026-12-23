@@ -97,7 +97,7 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 | 百炼 API Key（`DASHSCOPE_API_KEY`） | 必需 | 北京地域；向量/生成/OCR 按公开原价计费，见 [费用](#费用与数据范围) |
 | 磁盘空间 | 必需 | 最小样本 <100 MB；80 份全量原件约 5—15 GB（建议放数据盘） |
 | MinerU API Token（`MINERU_API_TOKEN`） | 可选 | 仅官方精准解析（mineru 索引）需要 |
-| 本机 Langfuse 实例 + 项目密钥 | 可选 | 实验同步与线上问答埋点；无凭据时两者自动关闭，问答与评测完全可用，见 [docs/LANGFUSE.md](docs/LANGFUSE.md) |
+| 本机 Langfuse 实例 + 项目密钥 | 可选 | 实验同步与线上问答埋点（含成本子观测）；无凭据时两者自动关闭，问答与评测完全可用。成本展示还需在 Langfuse 设置录入模型单价，见 [docs/LANGFUSE.md](docs/LANGFUSE.md) |
 
 宿主机无需安装 Node、Python 或 PostgreSQL；所有构建在容器内完成。
 

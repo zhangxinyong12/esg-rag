@@ -13,7 +13,8 @@
 - **input**：问题原文与解析出的公司×报告年 scope。
 - **output**：回答 message 与 facts 摘要（claim、公司、年度、PDF 物理页）。
 - **metadata**（`langfuse.trace.metadata.*`，界面可过滤）：索引名、结果状态（`ok` / `no_facts` / `empty_recall` / `no_reports` / `scope_error` / `too_many_combos` / `upstream_error` / `busy`）、总耗时、8 个阶段耗时、向量/重排/生成的缓存命中与 token 用量、召回候选总数与重排候选数。
-- **隐私边界**：不上报候选块正文、引文原文、prompt 与模型原始返回，只含问题、解析范围与上述摘要字段；密钥不进日志。
+- **子观测（成本）**：trace 下随流水线附带至多三条 `GENERATION` 类型子观测——嵌入 / 重排 / 生成，各带模型名（`gen_ai.request.model`）与结构化用量（`gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` / `gen_ai.usage.total_tokens`）及阶段时长。Langfuse 成本引擎只认 GENERATION 观测上的结构化用量；缓存命中的阶段没有本次用量，也就没有对应子观测。
+- **隐私边界**：不上报候选块正文、引文原文、prompt 与模型原始返回，只含问题、解析范围、上述摘要字段与子观测中的模型名/数值用量；密钥不进日志。
 - **隔离保证**：上报在响应返回后的后台线程进行，3 秒超时即弃，任何失败只记一条 `uvicorn.error` 日志——埋点的可用性与问答完全无关。密钥缺失或端点非法时自动禁用并告警一次（每进程一条）。
 
 配置变量：
@@ -23,7 +24,16 @@
 | `LANGFUSE_TRACING_ENABLED` | 启用 | 设为 `false`/`0`/`no`/`off` 显式关闭；留空或其他值均视为启用 |
 | `LANGFUSE_OTLP_ENDPOINT` | `http://127.0.0.1:3001/api/public/otel` | OTLP 基准地址（自动追加 `/v1/traces`）；Compose 为 api 注入 `http://host.docker.internal:3001/api/public/otel`，修改 Langfuse 端口时同步调整 |
 
-启用：`.env` 填入密钥后 `docker compose up -d api`（环境变量随容器注入，无需重建镜像）。真实密钥不进仓库；`.env.example` 仅含空占位与说明。真实端到端验证需一个可写的 Langfuse 实例：发起一次 `/ask` 后，在界面 Traces 页按 `langfuse.trace.metadata.status` 过滤核对 `ask` trace 的 input/output/metadata。
+启用：`.env` 填入密钥后 `docker compose up -d api`（环境变量随容器注入，无需重建镜像）。真实密钥不进仓库；`.env.example` 仅含空占位与说明。真实端到端验证需一个可写的 Langfuse 实例：发起一次 `/ask` 后，在界面 Traces 页按 `langfuse.trace.metadata.status` 过滤核对 `ask` trace 的 input/output/metadata 与三条子观测。
+
+### 成本展示的两个前提
+
+界面上的 Model costs / cost breakdown 不是自动出现的，需要同时满足：
+
+1. **埋点带结构化用量**（本项目已实现）：`ask` trace 下的 GENERATION 子观测携带 `gen_ai.request.model` 与 `gen_ai.usage.*`。
+2. **Langfuse 设置里录入模型单价**：Settings → Model Management（或 LLM Connections / 自定义模型）按实际单价添加本项目用到的模型，模型名必须与 `gen_ai.request.model` 完全一致（当前为 `qwen-flash`、`qwen3.7-text-embedding`、`qwen3-rerank`）。成本在摄入时按当时已录单价计算；未录单价的模型成本为 $0，且历史 trace 不按新单价回溯重算。
+
+只做①不做②时，trace 有用量明细但 Model costs 仍为 $0.00。
 
 ## 复用已有实例
 
@@ -75,6 +85,7 @@
 
 | 现象 | 原因与处理 |
 |---|---|
+| trace 的 Model costs 显示 $0.00 | 见上文「成本展示的两个前提」：需埋点子观测与已录模型单价同时满足；只录单价不会对历史 trace 回溯计价。 |
 | 日志出现 `langfuse 埋点发送失败` 或 `langfuse 埋点被拒 HTTP …` | 上报失败只记日志，不影响问答。检查实例是否启动、`LANGFUSE_OTLP_ENDPOINT` 的端口映射与密钥是否属于该项目；容器内地址应为 `host.docker.internal` 口径。 |
 | HTTP 401/403 | 密钥错误、已轮换或属于其他项目。核对 `.env` 中两个键无引号、无空格、无换行残留；轮换后更新 `.env` 并重跑（重跑按 ID 覆盖，不产生重复）。 |
 | `Connection refused` / 超时 | 实例未启动、端口映射不一致或防火墙拦截。先跑上面两条健康检查；Linux 见 `host.docker.internal` 说明。 |
