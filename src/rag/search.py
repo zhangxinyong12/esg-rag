@@ -122,7 +122,7 @@ class Search:
                       usage=None if cached else bailian.usage_record())
         return vectors
 
-    def rank(self, question, filters, vector=None, *, dense_only=False, rerank=False, k=10, trace=None, floor=None):
+    def rank(self, question, filters, vector=None, *, dense_only=False, rerank=False, k=10, trace=None, floor=None, queries=None):
         codes, years = filters
         original = question
         where, params = ["r.enabled"], []
@@ -137,46 +137,73 @@ class Search:
         def group(code, year):
             return code if codes else None, year if years else None
 
-        groups, pages = defaultdict(lambda: [[], []]), {}
-        bm25_scores, dense_scores, rrf_values = {}, {}, {}
-        with trace.stage("recall") if trace else nullcontext():
+        def run_once(run_q, run_v):
+            """单路召回：BM25+稠密各取前 60，组内 RRF 融合并按页去重，返回进入序与分数。"""
+            groups, pages = defaultdict(lambda: [[], []]), {}
+            bm25_scores, dense_scores = {}, {}
             if not dense_only:
+                stripped = run_q
                 for (code, year), r in self.reports.items():
                     if code in codes:
-                        question = question.replace(code, "").replace(r["name"], "")
+                        stripped = stripped.replace(code, "").replace(r["name"], "")
                     if year in years:
-                        question = question.replace(str(year), "")
-                terms = list(dict.fromkeys(tokens(question)))
+                        stripped = stripped.replace(str(year), "")
+                terms = list(dict.fromkeys(tokens(stripped)))
                 sql = BM25 + clause + BM25_ORDER
                 for cid, code, year, page, score in self.db.execute(sql, [terms, terms, *params]):
                     groups[group(code, year)][0].append(cid)
                     pages[cid] = (code, year, page)
                     bm25_scores[cid] = score
-            if vector is not None:
+            if run_v is not None:
                 # 过滤条件和精确余弦距离都在 pgvector 中执行，应用只取排序后的 ID。
                 sql = DENSE + clause + " ORDER BY distance,c.id"
-                for cid, code, year, page, distance in self.db.execute(sql, [vector, self.model, *params]):
+                for cid, code, year, page, distance in self.db.execute(sql, [run_v, self.model, *params]):
                     groups[group(code, year)][1].append(cid)
                     pages[cid] = (code, year, page)
                     dense_scores[cid] = distance
-            ranked = []
+            ranked, values_map = [], {}
             for key in sorted(groups):
                 lexical, dense = groups[key]
-                channels = [dense] if dense_only else [lexical] if vector is None else [lexical, dense]
+                channels = [dense] if dense_only else [lexical] if run_v is None else [lexical, dense]
                 order, values = rrf(*channels)
-                rrf_values.update(values)
+                values_map.update(values)
                 unique = {}
                 for cid in order:
                     unique.setdefault(pages[cid], cid)
                 ranked.append(list(unique.values()))
-            fused = interleave(ranked)  # 融合进入序（截取前）
-            ids = fused[:max(20, k) if rerank else k]
+            return interleave(ranked), values_map, bm25_scores, dense_scores
+
+        runs = list(queries) if queries is not None else [(original, vector)]
+        with trace.stage("recall") if trace else nullcontext():
+            fused, rrf_values, bm25_scores, dense_scores = [], {}, {}, {}
+            if queries is None:
+                fused, rrf_values, bm25_scores, dense_scores = run_once(original, vector)
+                ids = fused[:max(20, k) if rerank else k]
+            else:
+                # 多路召回（查询分解）：逐路召回后按块 id 去重合并，保留最高 RRF 分与该路分数快照。
+                merged, order_seen = {}, []
+                for run_q, run_v in runs:
+                    run_fused, run_rrf, run_bm25, run_dense = run_once(run_q, run_v)
+                    for cid in run_fused:
+                        score = run_rrf[cid]
+                        if cid not in merged:
+                            merged[cid] = (score, run_bm25.get(cid), run_dense.get(cid))
+                            order_seen.append(cid)
+                        elif score > merged[cid][0]:
+                            merged[cid] = (score, run_bm25.get(cid), run_dense.get(cid))
+                fused = order_seen  # 去重后候选总数与并列时的稳定基准序
+                ids = sorted(fused, key=lambda c: -merged[c][0])[:60 if rerank else k]
+                rrf_values = {cid: merged[cid][0] for cid in fused}
+                bm25_scores = {cid: merged[cid][1] for cid in fused}
+                dense_scores = {cid: merged[cid][2] for cid in fused}
             if not ids:
                 if trace:
-                    trace.set("recall", candidates=[], total=0)
+                    extra = {"runs": len(runs)} if queries is not None else {}
+                    trace.set("recall", candidates=[], total=0, **extra)
                 return []
             # 面板要展示截取前的融合候选：debug 下多取前 20 条的块内容（只读，不影响检索）。
-            fetch_ids = list(dict.fromkeys([*ids, *fused[:20]])) if trace else ids
+            shown = ids[:20] if queries is not None else fused[:20]
+            fetch_ids = list(dict.fromkeys([*ids, *shown])) if trace else ids
             parent = "c.parent_id" if self.index == "family" else "NULL"
             chunks = {cid: Chunk(*row, scores={"bm25": _round4(bm25_scores.get(cid)),
                                                "dense": _round4(dense_scores.get(cid)),
@@ -187,14 +214,15 @@ class Search:
             candidates = [chunks[i] for i in ids if i in chunks]
             if trace:
                 entries = []
-                for cid in fused[:20]:
+                for cid in shown:
                     c = chunks.get(cid)
                     if not c:
                         continue
                     entries.append(dict(key=c.key, report_id=self.reports[(c.code, c.year)]["id"],
                                         name=c.name, code=c.code, year=c.year, page=c.page,
                                         section=c.section, scores=c.scores, text=c.text[:200]))
-                trace.set("recall", candidates=entries, total=len(fused))
+                extra = {"runs": len(runs)} if queries is not None else {}
+                trace.set("recall", candidates=entries, total=len(fused), **extra)
             if floor is not None and candidates:
                 # 召回后分数门槛：最高融合分低于阈值判超范围，跳过重排。
                 # 判定依据如实入面板第⓪步；跳过与否由调用方按同一规则（routing.off_scope）决定。
