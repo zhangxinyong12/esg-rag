@@ -3,6 +3,13 @@ export type Report = {id:string; code:string; name:string; year:number; title:st
 export type Fact = Report & {page:number; section:string; claim:string; quote:string}
 export type Answer = {facts:Fact[]; message:string; pipeline?:Pipeline}
 
+// 流式回答（POST /api/ask/stream）的 SSE 事件载荷；事件序 stage→citations→delta→done，
+// 失败以 error 事件终态。message 为客服话术/证据不足等非流式路径的展示文案。
+export type StageEvent = {stage:string; ms?:number; skipped?:boolean}
+export type DoneEvent = {ms:number; usage:{total:number; output:number}|null; message:string;
+  replaced?:boolean; pipeline?:Pipeline}
+export type ErrorEvent = {message:string; pipeline?:Pipeline}
+
 // 问答全过程（debug=true 时 /ask 响应携带）。字段与 src/rag/pipeline_trace.py 一致；
 // 503 部分过程下阶段可能只有 ms，故各字段均可缺省。
 export type Scores = {bm25:number|null; dense:number|null; rrf:number}
@@ -21,6 +28,7 @@ export type ContextStage = {blocks?:ContextBlock[]; dropped?:DroppedBlock[]; tok
 export type PromptStage = {system?:string; user?:string; ms?:number}
 export type GenerateStage = {model?:string; cached?:boolean; raw?:string|null; facts?:unknown; usage?:{total:number; output:number}|null; leak?:{hit:string}; ms?:number}
 export type VerifyStage = {facts?:Verified[]; ms?:number}
+export type SynthesisStage = {model?:string; cached?:boolean; raw?:string|null; usage?:{total:number; output:number}|null; leak?:{hit:string}; ms?:number}
 export type Pipeline = {version:number; stages:{
   routing?:RoutingStage
   scope?:ScopeStage
@@ -32,6 +40,7 @@ export type Pipeline = {version:number; stages:{
   prompt?:PromptStage
   generate?:GenerateStage
   verify?:VerifyStage
+  synthesis?:SynthesisStage
 }}
 
 // 503 等失败响应可携带部分 pipeline，错误态也能渲染全过程面板。

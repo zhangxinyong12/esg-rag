@@ -178,5 +178,15 @@ export function PipelinePanel({pipeline, onOpenPage}:{pipeline:Pipeline; onOpenP
         </div>)}
       </div>
     </details>}
+    {s.synthesis && <details>
+      <summary>⑨ 合成回答 · {s.synthesis.model}{s.synthesis.cached && <span className="badge">缓存</span>}{s.synthesis.leak && <span className="badge">已拦截泄露</span>}{ms(s.synthesis)}</summary>
+      <div className="rows">
+        <p className="row muted">阶段二把已校验 facts 流式合成为连贯回答；输出经缓冲滞后指纹扫描，命中即切断并改发安全话术。</p>
+        {s.synthesis.leak && <p className="row">流式输出含提示词指纹「{s.synthesis.leak.hit}」，已立即切断，仅展示指纹前已放行的内容。</p>}
+        <p className="row">{s.synthesis.usage ? `本次用量 ${s.synthesis.usage.total} tokens（输出 ${s.synthesis.usage.output}）` :
+          s.synthesis.cached ? '缓存命中，一次性回放，无本次用量' : '用量未知'}</p>
+        {s.synthesis.raw != null && <details className="row"><summary>原始返回全文</summary><pre>{s.synthesis.raw}</pre></details>}
+      </div>
+    </details>}
   </section>
 }

@@ -3,7 +3,7 @@ import { backend } from '@/lib/server'
 // 同源代理只接受明确的业务路径，管理权限由 Python 在每次访问时复核。
 const routes: Record<string,RegExp> = {
   GET: /^(health|catalog|admin|reports\/\d{1,24}\/(pdf|pages\/[1-9]\d{0,4}))$/,
-  POST: /^(ask|session)$/,
+  POST: /^(ask|ask\/stream|session)$/,
   DELETE: /^session$/,
   PATCH: /^admin\/\d{1,24}$/,
 }
@@ -30,7 +30,8 @@ async function handle(req: Request, context: {params:Promise<{route:string[]}>})
   }
   if (path.endsWith('/pdf') && req.headers.has('range')) headers.set('range',req.headers.get('range')!)
   try {
-    const r = await backend(path,{method, headers, body})
+    // 流式回答透传客户端中断信号：浏览器取消提问时后端随即中止上游合成。
+    const r = await backend(path,{method, headers, body, signal: path==='ask/stream' ? req.signal : undefined})
     const out = new Headers({'Cache-Control':'private, no-store'})
     for (const name of ['content-type','content-disposition','content-range','accept-ranges','set-cookie']) {
       const value = r.headers.get(name)
