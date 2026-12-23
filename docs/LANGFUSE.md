@@ -12,7 +12,7 @@
 
 - **input**：问题原文与解析出的公司×报告年 scope。
 - **output**：回答 message 与 facts 摘要（claim、公司、年度、PDF 物理页）。
-- **metadata**（`langfuse.trace.metadata.*`，界面可过滤）：索引名、结果状态（`ok` / `no_facts` / `empty_recall` / `no_reports` / `scope_error` / `too_many_combos` / `upstream_error` / `busy`）、总耗时、8 个阶段耗时、向量/重排/生成的缓存命中与 token 用量、召回候选总数与重排候选数。
+- **metadata**（`langfuse.trace.metadata.*`，界面可过滤）：索引名、结果状态（`ok` / `no_facts` / `empty_recall` / `no_reports` / `scope_error` / `too_many_combos` / `upstream_error` / `busy` / `routed_meta` / `off_scope` / `leak_filtered`）、总耗时、第⓪步意图路由与 8 个阶段耗时、向量/重排/生成的缓存命中与 token 用量、召回候选总数与重排候选数、安全层判定（`routing_route` / `floor_triggered` / `leak_filtered`，见下节）。
 - **子观测（成本）**：trace 下随流水线附带至多三条 `GENERATION` 类型子观测——嵌入 / 重排 / 生成，各带模型名（`gen_ai.request.model`）与结构化用量（`gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` / `gen_ai.usage.total_tokens`）及阶段时长。Langfuse 成本引擎只认 GENERATION 观测上的结构化用量；缓存命中的阶段没有本次用量，也就没有对应子观测。
 - **隐私边界**：不上报候选块正文、引文原文、prompt 与模型原始返回，只含问题、解析范围、上述摘要字段与子观测中的模型名/数值用量；密钥不进日志。
 - **隔离保证**：上报在响应返回后的后台线程进行，3 秒超时即弃，任何失败只记一条 `uvicorn.error` 日志——埋点的可用性与问答完全无关。密钥缺失或端点非法时自动禁用并告警一次（每进程一条）。
@@ -25,6 +25,20 @@
 | `LANGFUSE_OTLP_ENDPOINT` | `http://127.0.0.1:3001/api/public/otel` | OTLP 基准地址（自动追加 `/v1/traces`）；Compose 为 api 注入 `http://host.docker.internal:3001/api/public/otel`，修改 Langfuse 端口时同步调整 |
 
 启用：`.env` 填入密钥后 `docker compose up -d api`（环境变量随容器注入，无需重建镜像）。真实密钥不进仓库；`.env.example` 仅含空占位与说明。真实端到端验证需一个可写的 Langfuse 实例：发起一次 `/ask` 后，在界面 Traces 页按 `langfuse.trace.metadata.status` 过滤核对 `ask` trace 的 input/output/metadata 与三条子观测。
+
+### 安全层路由与过滤的 trace 字段
+
+安全层（意图路由、分数门槛、输出过滤，见 README「安全层」）的判定与拦截复用既有 `try/finally` 上报路径：路由/拦截发生时 `ask` trace 照常上报，`GENERATION` 子观测与成本计算不受影响。相关 metadata 字段：
+
+| 字段 | 取值 | 含义 |
+|---|---|---|
+| `routing_route` | `pass` / `safe_reply` | 第⓪步意图路由判定：`safe_reply` 表示命中 meta/闲聊规则，直接返回客服话术（status 同步为 `routed_meta`，trace 无 ①-⑧ 各阶段耗时）。 |
+| `floor_triggered` | `true` / `false` | 召回后分数门槛判定：`true` 表示召回融合最高分低于 `ROUTING_SCORE_FLOOR`，判超范围并返回客服话术（status `off_scope`）——重排与生成被跳过，该 trace 只有嵌入子观测、没有重排/生成子观测。 |
+| `leak_filtered` | `true`（触发才出现） | 生成后输出过滤触发：输出含提示词指纹，整条响应替换为安全话术（status `leak_filtered`）。生成子观测与 token 用量照常存在，成本如实计入。 |
+
+三个字段均为过滤值：未执行到对应判定时不出现（如 `routed_meta` 的 trace 没有 `floor_triggered`）。
+
+
 
 ### 成本展示的两个前提
 
