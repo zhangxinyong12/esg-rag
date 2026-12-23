@@ -117,6 +117,7 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 | `LANGFUSE_TRACING_ENABLED` | 否 | 线上问答埋点开关：缺省启用，设为 `false`/`0`/`no`/`off` 关闭；密钥缺失时自动禁用 | 自定 | `false` |
 | `LANGFUSE_OTLP_ENDPOINT` | 否 | api 上报埋点的 OTLP 基准地址；Compose 缺省指向 `host.docker.internal:3001`，改 Langfuse 端口时需同步调整 | 自定 | `http://host.docker.internal:3001/api/public/otel` |
 | `DECOMPOSE_ENABLED` | 否 | 查询分解开关：范围解析后用 `qwen-flash` 拆子问题逐路召回；缺省启用，设 `false`/`0`/`no`/`off` 关闭（回退单路检索） | 自定 | `false` |
+| `API_ORIGIN` | 否 | Web 代理的后端源覆盖（本地联调用）：缺省 compose 内 `http://api:8000`，宿主机直跑 api 时设为对应地址 | 自定 | `http://127.0.0.1:8100` |
 | `ROUTING_SCORE_FLOOR` | 否 | 安全层分数门槛：召回融合最高分低于阈值即判超范围并返回客服话术（跳过重排与生成）；缺省 `0.016`（保守值，宁漏拦不误伤），`0` 关闭 | 自定 | `0.02` |
 | `SITE_URL` | 否 | 对外访问地址，web 镜像构建期注入，决定 sitemap/robots/OG 绝对地址；公网部署应设为实际域名 | 自定 | `https://esg.daydayago.top` |
 
@@ -144,6 +145,18 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 - `/ask` 请求参数：`question`（必填）、`companies`/`years`（可选筛选）、`debug`（默认 false；true 时响应额外携带 `pipeline` 全过程对象——范围解析依据、三种召回分数、重排顺序对照、送入模型的块与完整提示词、LLM 原始返回、逐条引用校验结论及各阶段耗时；缓存命中会如实标注。debug 只增不改，检索与生成逻辑不受影响）。`rerank` 参数已移除：Web 检索恒经重排（extra=forbid 下传该字段会得到 422）。
 - Web 端回答卡片下方有「查看全过程」面板：页面右上开关控制，默认开启、内容按第⓪—⑧步折叠展示；召回为空或证据不足时同样可打开，便于诊断问题。
 - 检索语义详见 [RAG.md](RAG.md)。
+
+## 流式回答
+
+`POST /api/ask/stream` 返回 `text/event-stream`，把回答以打字机效果流式呈现（`/qa` 页面默认走此接口；POST 不能用 EventSource，前端以 fetch + ReadableStream 手动解析）。生成改为两阶段：**阶段一**完全复用 `/ask` 的管线与校验（逐字引文 + 原页复核零妥协，facts 未通过校验不展示），**阶段二**把已校验的编号 facts 交给 `qwen-flash`（`stream=true`）合成为连贯中文回答，句末以 `[n]` 标注事实编号，禁止输出 facts 之外的内容。
+
+- **事件序列**：`stage`（routing/scope/decompose/recall/rerank/context 各阶段完成时发，分解关闭时带 `skipped`）→ `citations`（校验通过的引用列表，编号即 1..N）→ `delta`（合成文本增量，多次）→ `done`（总耗时、合成用量、话术 message；`debug=true` 时附完整 `pipeline`）。失败发 `error`（中文错误）。路由拦截、证据不足等非流式路径不发 delta，以 `done.message` 送达，前端展示与旧接口一致。
+- **缓存与用量**：合成结果与 facts 生成共用同一指纹缓存机制（`rag.model_cache`），命中时整段扫描后以单个 `delta` 一次性回放完整文本，不再调用模型；用量记入 `usage_log`（purpose=`synthesis`），Langfuse 新增「合成」`GENERATION` 子观测，成本照记（见 [docs/LANGFUSE.md](docs/LANGFUSE.md)）。
+- **泄露防护随流式升级**：合成输出经缓冲滞后指纹扫描（[routing.LeakScanner](src/rag/routing.py)）——滚动缓冲保留最长指纹长度的尾部，指纹跨增量边界完整到达即切断，任何指纹片段都不会先于命中放行；命中后立即中止上游、以 `done(replaced=true)` 改发安全话术，命中与切断写入全过程面板第⑨步「合成回答」与 Langfuse `leak_filtered`。合成提示词为独立模板 `SYNTHESIS_PROMPT`，指纹表测试强制同步。
+- **客户端断开**：代理透传浏览器中断信号，后端随即取消上游合成调用（连接关闭、不写缓存），并如实上报 `status=cancelled` 的 trace；后台完成但不再发送。
+- **旧接口不变**：`POST /api/ask` JSON 接口原样保留（评测/CLI/缓存兼容），两接口共享同一条管线（`run_pipeline`）与全部缓存，`/ask` 不触发阶段二合成。
+- **前端**：答案区以流式连贯回答为主体、光标闪烁；正文 `[n]` 为可点上标，点击平滑滚动到「参考来源」对应条目并高亮；参考来源为编号+公司+年份+页码链接的小字列表（点击开 PDF 原页预览），条目在对应 `[n]` 首次出现在流式文本中时渐入；管线进度条随 `stage` 事件实时点亮（完成打勾、进行中脉冲、未到置灰），debug 全过程面板仍在完成后展示；`error` 事件与非 200 响应渲染中文错误卡片并提供重试，连接中断按可重试错误处理。
+- 本地联调可设 `API_ORIGIN` 覆盖代理后端源（缺省 compose 内 `http://api:8000`）；代理禁用了内置 gzip（会缓冲 SSE）。
 
 ## 安全层
 
