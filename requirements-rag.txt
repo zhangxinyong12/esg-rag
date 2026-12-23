@@ -7,3 +7,5 @@ uvicorn>=0.34,<1
 psycopg[binary]>=3.2,<4
 pillow>=11,<14
 tiktoken==0.12.0
+# 仅测试使用：tests/test_ask_stream.py 经 httpx 流式断言 SSE 端点
+httpx>=0.27,<1

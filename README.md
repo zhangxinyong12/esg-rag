@@ -148,7 +148,7 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 
 ## 流式回答
 
-`POST /api/ask/stream` 返回 `text/event-stream`，把回答以打字机效果流式呈现（`/qa` 页面默认走此接口；POST 不能用 EventSource，前端以 fetch + ReadableStream 手动解析）。生成改为两阶段：**阶段一**完全复用 `/ask` 的管线与校验（逐字引文 + 原页复核零妥协，facts 未通过校验不展示），**阶段二**把已校验的编号 facts 交给 `qwen-flash`（`stream=true`）合成为连贯中文回答，句末以 `[n]` 标注事实编号，禁止输出 facts 之外的内容。
+`POST /api/ask/stream` 返回 `text/event-stream`，把回答以打字机效果流式呈现（`/qa` 页面默认走此接口；POST 不能用 EventSource，前端以 fetch + ReadableStream 手动解析）。生成改为两阶段：**阶段一**完全复用 `/ask` 的管线与校验（逐字引文 + 原页复核零妥协，facts 未通过校验不展示），**阶段二**把已校验的编号 facts 交给 `qwen-flash`（`stream=true`）合成为连贯中文回答，句末以 `[n]` 标注事实编号，禁止输出 facts 之外的内容。如实说明：合成回答基于已校验事实生成，但合成文本本身没有事实性后置机器校验——模型改写仍可能引入表述偏差，重要信息请核对 PDF 原页。
 
 - **事件序列**：`stage`（routing/scope/decompose/recall/rerank/context 各阶段完成时发，分解关闭时带 `skipped`）→ `citations`（校验通过的引用列表，编号即 1..N）→ `delta`（合成文本增量，多次）→ `done`（总耗时、合成用量、话术 message；`debug=true` 时附完整 `pipeline`）。失败发 `error`（中文错误）。路由拦截、证据不足等非流式路径不发 delta，以 `done.message` 送达，前端展示与旧接口一致。
 - **缓存与用量**：合成结果与 facts 生成共用同一指纹缓存机制（`rag.model_cache`），命中时整段扫描后以单个 `delta` 一次性回放完整文本，不再调用模型；用量记入 `usage_log`（purpose=`synthesis`），Langfuse 新增「合成」`GENERATION` 子观测，成本照记（见 [docs/LANGFUSE.md](docs/LANGFUSE.md)）。
