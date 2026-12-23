@@ -10,7 +10,7 @@ from .corpus import ROOT
 
 
 INDEX = os.getenv("ESG_INDEX", "baseline")
-SCHEMAS = {"baseline": "rag", "mineru": "mineru", "family": "family"}
+SCHEMAS = {"baseline": "rag", "mineru": "mineru", "family": "family", "annual": "annual"}
 
 
 def connect(*, bootstrap=None, index=INDEX):
