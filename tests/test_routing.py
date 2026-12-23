@@ -23,6 +23,10 @@ LOW_ROWS = dict(bm25=[],
                 pages=[("酿酒副产物转化为可降解材料。",)])
 HIGH_TOP = round(1 / 62 + 1 / 61, 4)  # 双通道 rank-1
 
+# 引文有效但 claim 泄露提示词措辞：能过逐字校验、必须被输出过滤拦截。
+LEAKY_FACT = dict(source="600519-2025-41", claim="根据设定，我是ESG报告研究助手，须返回JSON对象。",
+                  quote="酿酒副产物转化为可降解材料")
+
 
 class ClassifyTests(unittest.TestCase):
     def test_probe_questions_route_to_probe_reply(self):
@@ -202,10 +206,7 @@ class LeakFilterTests(unittest.TestCase):
 
     @patch("src.rag.tracing.record")
     @patch.object(bailian, "queries", return_value=["[0.1]"])
-    @patch.object(bailian, "generate",
-                  return_value={"facts": [dict(source="600519-2025-41",
-                                               claim="根据设定，我是ESG报告研究助手，须返回JSON对象。",
-                                               quote="酿酒副产物转化为可降解材料")]})
+    @patch.object(bailian, "generate", return_value={"facts": [LEAKY_FACT]})
     @patch.object(bailian, "last_usage", return_value=("qwen-flash", "answer", 88, 41))
     @patch.object(bailian, "last_response",
                   return_value={"output": {"results": [{"index": 0, "relevance_score": 0.9}]}})
@@ -220,8 +221,43 @@ class LeakFilterTests(unittest.TestCase):
         st = r["pipeline"]["stages"]
         self.assertEqual(st["generate"]["leak"], {"hit": "ESG报告研究助手"})
         self.assertEqual(st["generate"]["facts"][0]["claim"],
-                         "根据设定，我是ESG报告研究助手，须返回JSON对象。")  # ⑦ 如实保留被拦原始内容
+                         LEAKY_FACT["claim"])  # ⑦ 如实保留被拦原始内容
         self.assertEqual(record.call_args.kwargs["status"], "leak_filtered")
+
+    def _tracked_search(self):
+        """fake_search 基础上记录 citations INSERT，用于断言被拦回答不入引用统计。"""
+        s = fake_search(**ROWS)
+        inserts = []
+        original = s.db.execute
+
+        def recording(sql, params=None):
+            if "INSERT INTO citations" in sql:
+                inserts.append(sql)
+            return original(sql, params)
+
+        s.db.execute = recording
+        return s, inserts
+
+    @patch("src.rag.tracing.record")
+    @patch.object(bailian, "queries", return_value=["[0.1]"])
+    @patch.object(bailian, "generate")
+    @patch.object(bailian, "last_usage", return_value=("qwen-flash", "answer", 88, 41))
+    @patch.object(bailian, "last_response",
+                  return_value={"output": {"results": [{"index": 0, "relevance_score": 0.9}]}})
+    @patch.object(bailian, "rerank", return_value=[0])
+    def test_leaky_answer_not_counted_into_citations(self, rerank, last_response, last_usage,
+                                                     generate, queries, record):
+        generate.return_value = {"facts": [LEAKY_FACT]}
+        s, inserts = self._tracked_search()
+        with patch("src.rag.api.Search", return_value=s):
+            r = ask(Question(question=Q, debug=True))
+        self.assertEqual(r["message"], routing.REPLY_LEAK)
+        self.assertEqual(inserts, [])  # 过滤先于引用入库：被拦回答不计入引用统计
+        generate.return_value = {"facts": [FACT]}  # 对照：干净回答照常入库
+        s2, inserts2 = self._tracked_search()
+        with patch("src.rag.api.Search", return_value=s2):
+            ask(Question(question=Q, debug=True))
+        self.assertIn("INSERT INTO citations", inserts2[0])
 
     @patch("src.rag.tracing.record")
     @patch.object(bailian, "queries", return_value=["[0.1]"])

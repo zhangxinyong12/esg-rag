@@ -203,6 +203,15 @@ def ask(body: Question):
                                 "pipeline": trace.to_dict()})
                         # debug=false 响应与现状完全一致：保持 {"detail": …}，无 pipeline。
                         raise HTTPException(503, outcome["message"]) from None
+                    # grounded 只返回已过逐字校验的 facts，条数与 result 一致；
+                    # 输出过滤先于引用入库，被拦回答不计入引用统计。
+                    message = " ".join(missing) if facts else EMPTY
+                    leak = routing.prompt_leak([claim for _, claim, _ in facts] + [message])
+                    if leak:
+                        # 生成后输出过滤（L2 防泄露）：整条响应替换为安全话术，⑦ 如实标记。
+                        trace.set("generate", leak={"hit": leak})
+                        outcome.update(status="leak_filtered", message=routing.REPLY_LEAK)
+                        return respond(trace, [], routing.REPLY_LEAK, debug=body.debug)
                     result = []
                     with search.db.transaction():
                         for c, claim, quote in facts:
@@ -212,13 +221,6 @@ def ask(body: Question):
                             result.append(dict(id=r["id"], code=c.code, name=c.name, year=c.year,
                                                title=r["title"], pages=r["pages"], page=c.page,
                                                section=search.heading(c, quote), claim=claim, quote=quote))
-                    message = " ".join(missing) if result else EMPTY
-                    leak = routing.prompt_leak([f["claim"] for f in result] + [message])
-                    if leak:
-                        # 生成后输出过滤（L2 防泄露）：整条响应替换为安全话术，⑦ 如实标记。
-                        trace.set("generate", leak={"hit": leak})
-                        outcome.update(status="leak_filtered", message=routing.REPLY_LEAK)
-                        return respond(trace, [], routing.REPLY_LEAK, debug=body.debug)
                     outcome.update(status="ok" if result else "no_facts", facts=result, message=message)
                     return respond(trace, result, message, debug=body.debug)
         except HTTPException as exc:
