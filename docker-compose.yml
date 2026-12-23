@@ -80,6 +80,8 @@ services:
       LANGFUSE_OTLP_ENDPOINT: ${LANGFUSE_OTLP_ENDPOINT:-http://host.docker.internal:3001/api/public/otel}
       # 安全层分数门槛（可选）：留空用内置保守缺省，0 关闭，见 README 配置表。
       ROUTING_SCORE_FLOOR: ${ROUTING_SCORE_FLOOR:-}
+      # 查询分解（可选）：留空启用，false/0/no/off 关闭（回退原始问题单路检索）。
+      DECOMPOSE_ENABLED: ${DECOMPOSE_ENABLED:-}
       <<: *bailian
     volumes:
       - ${ESG_HOME:-./.rag/stack}/keys/app:/run/db:ro
