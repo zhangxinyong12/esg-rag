@@ -1,9 +1,33 @@
 # esg-rag · 中文 ESG 报告研究问答
 
+> **在线演示**：问答系统 **<https://esg.daydayago.top>** —— 无需登录，检索恒经重排，每次回答附全过程面板。
+
 面向中文 ESG（环境、社会与治理）叙述性报告的本地研究问答系统：对固定的 20 家 A 股上市公司、2022—2025 四个报告年度共 80 份中文全文，提供带原文页码引用的检索问答、双切片策略配对评测与本机可选的实验同步。项目由爬虫、Python 检索服务（PostgreSQL 16 + pgvector）、MinerU 官方解析与百炼 OCR、Next.js 前台与管理后台组成，全部通过 Docker Compose 运行，除 Web 端口外不对外暴露任何服务。
 
 - 仓库：<https://github.com/zhangxinyong12/esg-rag>
 - 许可：代码 MIT；报告 PDF 版权归披露公司与巨潮资讯网，不随本仓库分发
+
+## 界面预览
+
+<p>
+  <img src="docs/screenshots/landing.png" width="880" alt="公共落地页首屏" /><br />
+  公共落地页：产品定位、功能亮点与收录范围，「进入问答系统」一键直达。
+</p>
+
+<p>
+  <img src="docs/screenshots/qa-answer-citations.png" width="880" alt="问答回答与双引用卡片" /><br />
+  问答示例：同一问题给出两条结论，各附逐字引文卡片，点击「PDF 第 33/34 页」直达原页核对。
+</p>
+
+<p>
+  <img src="docs/screenshots/qa-rerank-panel.png" width="880" alt="全过程面板第④步重排" /><br />
+  「查看全过程」面板第④步重排：qwen3-rerank 给出重排分，并与融合进入序逐条对照升降。
+</p>
+
+<p>
+  <img src="docs/screenshots/qa-verification-footer.png" width="880" alt="全过程面板第⑤至⑧步与页脚" /><br />
+  面板第⑤—⑧步（送入上下文、提示词、生成、逐字引用校验）与页面页脚。
+</p>
 
 ## 架构
 
