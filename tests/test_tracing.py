@@ -109,6 +109,9 @@ class TracingEnv:
     def one_span(self, request):
         return json.loads(request[1])["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
 
+    def spans(self, request):
+        return json.loads(request[1])["resourceSpans"][0]["scopeSpans"][0]["spans"]
+
     def attributes(self, span):
         return {a["key"]: a["value"]["stringValue"] for a in span["attributes"]}
 
@@ -225,6 +228,68 @@ class SendTests(TracingEnv, unittest.TestCase):
         self.assertTrue(any("HTTP 500" in m for m in captured.output))
 
 
+class ChildObservationTests(TracingEnv, unittest.TestCase):
+    """成本子观测：GENERATION 类型、模型名与结构化用量，父子关系与缓存跳过。"""
+
+    def test_children_carry_model_and_usage(self):
+        t = PipelineTrace()
+        t.stages.update({
+            "scope": {"ms": 0.5},
+            "embed": {"ms": 1.0, "model": bailian.DEFAULT, "cached": False,
+                      "usage": {"total": 12, "output": 0}},
+            "recall": {"ms": 2.0, "total": 42},
+            "rerank": {"ms": 3.0, "enabled": True, "model": bailian.RERANK, "cached": False,
+                       "usage": {"total": 7, "output": 3}},
+            "context": {"ms": 0.2},
+            "prompt": {"ms": 0.1},
+            "generate": {"ms": 8.0, "model": bailian.CHAT, "cached": False,
+                         "usage": {"total": 88, "output": 41}},
+            "verify": {"ms": 1.0}})
+        thread = self.record(pipeline=t)
+        self.assertIsNotNone(thread)
+        thread.join(5)
+        all_spans = self.spans(self.server.requests[0])
+        root = all_spans[0]
+        self.assertEqual(root["name"], "ask")
+        self.assertEqual([c["name"] for c in all_spans[1:]], ["嵌入", "重排", "生成"])
+        for child in all_spans[1:]:
+            self.assertEqual(child["traceId"], root["traceId"])
+            self.assertEqual(child["parentSpanId"], root["spanId"])
+        by_name = {c["name"]: self.attributes(c) for c in all_spans[1:]}
+        gen = by_name["生成"]
+        self.assertEqual(gen["langfuse.observation.type"], "generation")
+        self.assertEqual(gen["gen_ai.request.model"], "qwen-flash")
+        self.assertEqual(gen["gen_ai.usage.input_tokens"], "47")   # 88 - 41
+        self.assertEqual(gen["gen_ai.usage.output_tokens"], "41")
+        self.assertEqual(gen["gen_ai.usage.total_tokens"], "88")
+        self.assertEqual(by_name["嵌入"]["gen_ai.request.model"], bailian.DEFAULT)
+        self.assertEqual(by_name["嵌入"]["gen_ai.usage.input_tokens"], "12")  # 12 - 0
+        self.assertEqual(by_name["嵌入"]["gen_ai.usage.output_tokens"], "0")
+        self.assertEqual(by_name["嵌入"]["gen_ai.usage.total_tokens"], "12")
+        self.assertEqual(by_name["重排"]["gen_ai.request.model"], bailian.RERANK)
+        self.assertEqual(by_name["重排"]["gen_ai.usage.input_tokens"], "4")   # 7 - 3
+        self.assertEqual(by_name["重排"]["gen_ai.usage.total_tokens"], "7")
+        for child in all_spans[1:]:
+            self.assertEqual(self.attributes(child)["langfuse.observation.type"], "generation")
+        generated = all_spans[3]
+        self.assertEqual(int(generated["endTimeUnixNano"]) - int(generated["startTimeUnixNano"]),
+                         8_000_000)  # generate 阶段 8.0ms
+        self.assertNotIn("langfuse.observation.input", by_name["生成"])  # 子观测不写内容，只写成本量
+
+    def test_cached_or_missing_model_sends_no_child(self):
+        """无模型或无本次用量（缓存命中）的阶段不产生子观测。"""
+        t = PipelineTrace()
+        t.stages.update({
+            "embed": {"ms": 1.0, "model": bailian.DEFAULT, "cached": True, "usage": None},
+            "rerank": {"ms": 3.0, "enabled": False},
+            "generate": {"ms": 8.0, "model": bailian.CHAT, "cached": True, "usage": None}})
+        thread = self.record(pipeline=t)
+        self.assertIsNotNone(thread)
+        thread.join(5)
+        all_spans = self.spans(self.server.requests[0])
+        self.assertEqual([c["name"] for c in all_spans], ["ask"])  # 只有根观测
+
+
 class AskTracingTests(TracingEnv, unittest.TestCase):
     """/ask 端到端：埋点开启/关闭/端点故障下，答案不变且每次请求恰好一条 trace。"""
 
@@ -261,6 +326,22 @@ class AskTracingTests(TracingEnv, unittest.TestCase):
         self.assertIn("langfuse.trace.metadata.stage_generate_ms", attrs)
         self.assertIn("langfuse.trace.metadata.usage_generate_total", attrs)
         self.assertIn("langfuse.trace.metadata.cached_rerank", attrs)
+        # 子观测：三阶段各一条 GENERATION，模型名与 mock 用量（total=88, output=41）。
+        all_spans = self.spans((path, body))
+        root = all_spans[0]
+        self.assertEqual([c["name"] for c in all_spans[1:]], ["嵌入", "重排", "生成"])
+        by_name = {c["name"]: self.attributes(c) for c in all_spans[1:]}
+        self.assertEqual(by_name["嵌入"]["gen_ai.request.model"], bailian.DEFAULT)
+        self.assertEqual(by_name["重排"]["gen_ai.request.model"], bailian.RERANK)
+        gen = by_name["生成"]
+        self.assertEqual(gen["gen_ai.request.model"], bailian.CHAT)
+        self.assertEqual(gen["langfuse.observation.type"], "generation")
+        self.assertEqual(gen["gen_ai.usage.input_tokens"], "47")
+        self.assertEqual(gen["gen_ai.usage.output_tokens"], "41")
+        self.assertEqual(gen["gen_ai.usage.total_tokens"], "88")
+        for child in all_spans[1:]:
+            self.assertEqual(child["parentSpanId"], root["spanId"])
+            self.assertEqual(child["traceId"], root["traceId"])
 
     @patch.object(bailian, "queries", return_value=["[0.1]"])
     @patch.object(bailian, "generate", return_value={"facts": [FACT]})

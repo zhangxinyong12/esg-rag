@@ -1,5 +1,9 @@
 """/ask 线上问答的 Langfuse 埋点（可选）。独立于 langfuse_sync.py 的实验同步，复用其
-裸 OTLP HTTP POST 模式（无 SDK 依赖），每次请求产生一条名为 ask 的 trace。
+裸 OTLP HTTP POST 模式（无 SDK 依赖），每次请求产生一条名为 ask 的 trace 与至多三条
+子观测（嵌入/重排/生成）。Langfuse 成本引擎只认 GENERATION 类型观测上的结构化用量，
+故子观测以 langfuse.observation.type=generation 上报，属性遵循 OTel GenAI 语义约定：
+gen_ai.request.model 与 gen_ai.usage.input_tokens/output_tokens/total_tokens。
+缓存命中（无本次用量）不发子观测：未消耗 token 就没有成本可算。
 
 硬性隔离：响应生成后由后台线程发送，3 秒超时即弃；任何异常只记日志，绝不影响问答。
 payload 控制键：input=问题与解析出的公司×年度 scope，output=facts 摘要（claim/公司/
@@ -90,6 +94,30 @@ def _attributes(question, pipeline, index, status, scope, facts, message, durati
     return attrs
 
 
+# 子观测按流水线顺序上报；名称与阶段一一对应。
+_CHILDREN = (("embed", "嵌入"), ("rerank", "重排"), ("generate", "生成"))
+
+
+def _child_span(trace_id, parent_id, name, stage, root_start):
+    """成本子观测：GENERATION 类型 + 模型名 + 结构化用量，Langfuse 据此计算成本。
+    用量来自阶段就近采集的 usage（total/output），输入=总-output；耗时段取该阶段
+    时长、落在 trace 起点上（payload 无各阶段绝对起点，时长本身才是成本相关的量）。"""
+    attrs = {"langfuse.observation.type": "generation",
+             "gen_ai.request.model": stage["model"]}
+    usage = stage.get("usage") or {}
+    total, output = usage.get("total"), usage.get("output")
+    if isinstance(total, (int, float)):
+        output = output if isinstance(output, (int, float)) else 0
+        attrs.update({"gen_ai.usage.input_tokens": _attr(total - output),
+                      "gen_ai.usage.output_tokens": _attr(output),
+                      "gen_ai.usage.total_tokens": _attr(total)})
+    end = root_start + int((stage.get("ms") or 0) * 1e6)
+    return {"traceId": trace_id, "spanId": uuid.uuid4().hex[:16], "parentSpanId": parent_id,
+            "name": name, "kind": 1, "startTimeUnixNano": str(root_start),
+            "endTimeUnixNano": str(end),
+            "attributes": [{"key": k, "value": {"stringValue": v}} for k, v in attrs.items()]}
+
+
 def _send(url, payload):
     try:
         started = time.time_ns()
@@ -98,11 +126,18 @@ def _send(url, payload):
                 "kind": 1, "startTimeUnixNano": str(started - int(payload["duration_ms"] * 1e6)),
                 "endTimeUnixNano": str(started),
                 "attributes": [{"key": k, "value": {"stringValue": v}} for k, v in attrs.items()]}
+        spans = [span]
+        stages = payload["pipeline"].stages if payload["pipeline"] is not None else {}
+        for stage_name, obs_name in _CHILDREN:
+            stage = stages.get(stage_name) or {}
+            if stage.get("model") and stage.get("usage"):
+                spans.append(_child_span(span["traceId"], span["spanId"], obs_name, stage,
+                                         int(span["startTimeUnixNano"])))
         session = requests.Session()
         session.trust_env = False  # 埋点不经系统代理，与本机 Langfuse 直连。
         session.auth = (os.environ.get("LANGFUSE_PUBLIC_KEY") or "",
                         os.environ.get("LANGFUSE_SECRET_KEY") or "")
-        response = session.post(url, json={"resourceSpans": [{"scopeSpans": [{"spans": [span]}]}]},
+        response = session.post(url, json={"resourceSpans": [{"scopeSpans": [{"spans": spans}]}]},
                                 timeout=_TIMEOUT, allow_redirects=False,
                                 headers={"x-langfuse-ingestion-version": "4"})
         if not 200 <= response.status_code < 300:
