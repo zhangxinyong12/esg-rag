@@ -47,7 +47,7 @@ with connect() as db:
     rows = []
 
     # —— 1) 第二节 主要会计数据和财务指标（近三年标准表）——
-    main = chunks_for(db, "section LIKE '%%主要会计数据%%'", ())
+    main = chunks_for(db, "(section LIKE '%%主要会计数据%%' OR section LIKE '%%主要财务指标%%')", ())
     print("主要会计数据 chunks:", len(main), [m[0] for m in main], flush=True)
     text = "\n\n".join(f"[{r[0]}页|{r[1]}]\n{r[2]}" for r in main)
     out = llm_json(
