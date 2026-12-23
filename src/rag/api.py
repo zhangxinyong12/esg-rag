@@ -1,6 +1,8 @@
 """内网 RAG 服务。文件、数据库凭据和百炼密钥只在服务端处理。"""
+import asyncio
 import hashlib
 import io
+import json
 import logging
 import os
 import secrets
@@ -11,10 +13,10 @@ from contextlib import closing, contextmanager
 import pypdfium2 as pdf
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import admin, bailian, decompose, routing, tracing
+from . import admin, bailian, decompose, routing, search, tracing
 from .corpus import source_path
 from .database import connect, INDEX
 from .index import digest
@@ -141,111 +143,318 @@ def respond(trace, facts, message, *, debug=False):
     return body
 
 
-@app.post("/ask")
-def ask(body: Question):
-    q = body.question
+def run_pipeline(q, companies, years, on_stage=None):
+    """共享问答管线（/ask 与 /api/ask/stream 同源）。on_stage 为可选进度回调，
+    在各阶段完成时收到 {"stage": 名称, "ms": 耗时}（分解关闭时 {"skipped": True}）；
+    /ask 不传回调、行为与原实现完全一致。返回终态 dict：outcome（状态/结果）、
+    trace（全过程埋点）与总耗时 ms。"""
     started = time.perf_counter()
     trace = PipelineTrace()  # 埋点全程收集各阶段数据；仅 debug 时进入响应。
     outcome = {"status": "error", "scope": ([], []), "facts": [], "message": ""}
+
+    def stage(name, **extra):
+        if on_stage:
+            data = {"stage": name}
+            ms = (trace.stages.get(name) or {}).get("ms")
+            if ms is not None:
+                data["ms"] = ms
+            data.update(extra)
+            on_stage(data)
+
     try:
-        try:
-            # 第⓪步意图路由：meta/闲聊命中即返回客服话术，完全跳过 ①-⑧。
-            with trace.stage("routing"):
-                route = routing.classify(q)
-                if route:
-                    trace.set("routing", route="safe_reply", kind=route.kind,
-                              matched=route.matched)
-                    outcome.update(status="routed_meta", message=route.reply)
-                    return respond(trace, [], route.reply, debug=body.debug)
-                trace.set("routing", route="pass")
-            filters = codes, years = scope(q, body.companies, body.years, trace=trace)
-        except ValueError as exc:
-            outcome.update(status="scope_error", message=str(exc))
-            return respond(trace, [], str(exc), debug=body.debug)
-        outcome["scope"] = (sorted(codes), sorted(years))
-        if len(codes or [None])*len(years or [None]) > 6:
-            # 纯校验拒绝，任何步骤未执行：与现状一致，不带 pipeline。
-            outcome.update(status="too_many_combos",
-                           message="请缩小范围，每次最多比较 6 个公司与年度组合。")
+        # 第⓪步意图路由：meta/闲聊命中即返回客服话术，完全跳过 ①-⑧。
+        with trace.stage("routing"):
+            route = routing.classify(q)
+            if route:
+                trace.set("routing", route="safe_reply", kind=route.kind,
+                          matched=route.matched)
+                outcome.update(status="routed_meta", message=route.reply)
+                stage("routing")
+                return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
+            trace.set("routing", route="pass")
+        stage("routing")
+        filters = codes, years = scope(q, companies, years, trace=trace)
+    except ValueError as exc:
+        outcome.update(status="scope_error", message=str(exc))
+        stage("scope")
+        return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
+    outcome["scope"] = (sorted(codes), sorted(years))
+    stage("scope")
+    if len(codes or [None])*len(years or [None]) > 6:
+        # 纯校验拒绝，任何步骤未执行：与现状一致，不带 pipeline。
+        outcome.update(status="too_many_combos",
+                       message="请缩小范围，每次最多比较 6 个公司与年度组合。")
+        return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
+    try:
+        with capacity():
+            search = Search()
+            with closing(search.db):
+                ready = {(c, y) for (c, y), r in search.reports.items() if r["enabled"]
+                         and (not codes or c in codes) and (not years or y in years)}
+                if not ready:
+                    outcome.update(status="no_reports",
+                                   message="所选范围暂无已启用的报告，请调整公司或报告年度。")
+                    return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
+                try:
+                    # 查询分解（① 范围解析之后）：复合问题拆子问题+同义扩展；失败/超时回退单路检索。
+                    texts = [q]
+                    if decompose.enabled():
+                        with trace.stage("decompose"):
+                            subs, error = decompose.plan(q)
+                            usage = bailian.usage_record()
+                            if subs and len(subs) > 1:
+                                texts = subs
+                            trace.set("decompose", sub_queries=texts, fallback=subs is None,
+                                      error=error, model=bailian.CHAT,
+                                      cached=subs is not None and usage is None, usage=usage)
+                        stage("decompose")
+                    else:
+                        stage("decompose", skipped=True)
+                    vectors = search.prepare(bailian.DEFAULT, texts, trace=trace)
+                    # 单问题走原始单路路径（queries=None）；多路按子问题逐路召回。
+                    queries = list(zip(texts, vectors)) if len(texts) > 1 else None
+                    floor = routing.score_floor()
+                    # Web 检索恒经重排（Question 已无 rerank 参数）；CLI/评测经 --rerank 自行控制。
+                    # recall/rerank 的流式进度由 rank 的 progress 挂钩按真实完成时机上报。
+                    hits = search.rank(q, filters, None if queries else vectors[0],
+                                       rerank=True, k=8, trace=trace, floor=floor,
+                                       queries=queries, progress=lambda name: stage(name))
+                    if routing.off_scope(hits, floor):
+                        # 召回后分数门槛判超范围：跳过重排与生成，返回客服话术。
+                        outcome.update(status="off_scope", message=routing.REPLY_OFF_SCOPE)
+                        return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
+                    if not hits:
+                        outcome.update(status="empty_recall", message=EMPTY)
+                        return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
+                    facts, missing = grounded(q, hits, search, filters, trace=trace,
+                                              sub_queries=texts if len(texts) > 1 else None,
+                                              progress=lambda name: stage(name))
+                except bailian.ServiceError as exc:
+                    logger.warning("upstream unavailable: %s", exc)
+                    outcome.update(status="upstream_error",
+                                   message="模型服务或向量索引暂不可用，请联系管理员检查配置。")
+                    return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
+                # grounded 只返回已过逐字校验的 facts，条数与 result 一致；
+                # 输出过滤先于引用入库，被拦回答不计入引用统计。
+                message = " ".join(missing) if facts else EMPTY
+                leak = routing.prompt_leak([claim for _, claim, _ in facts] + [message])
+                if leak:
+                    # 生成后输出过滤（L2 防泄露）：整条响应替换为安全话术，⑦ 如实标记。
+                    trace.set("generate", leak={"hit": leak})
+                    outcome.update(status="leak_filtered", message=routing.REPLY_LEAK)
+                    return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
+                result = []
+                with search.db.transaction():
+                    for c, claim, quote in facts:
+                        r = search.reports[c.code, c.year]
+                        search.db.execute("""INSERT INTO citations(report_id,page) VALUES (%s,%s)
+                            ON CONFLICT(report_id,page) DO UPDATE SET cited_at=now()""", (r["id"], c.page))
+                        result.append(dict(id=r["id"], code=c.code, name=c.name, year=c.year,
+                                           title=r["title"], pages=r["pages"], page=c.page,
+                                           section=search.heading(c, quote), claim=claim, quote=quote))
+                outcome.update(status="ok" if result else "no_facts", facts=result, message=message)
+                return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
+    except HTTPException as exc:
+        if exc.status_code == 429:  # 并发上限：单独标记，便于区分负载与故障。
+            outcome.update(status="busy", message=str(exc.detail))
+            return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
+        raise
+    return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
+
+
+def _elapsed(started):
+    return round((time.perf_counter() - started) * 1000, 1)
+
+
+@app.post("/ask")
+def ask(body: Question):
+    started = time.perf_counter()
+    r = None
+    try:
+        r = run_pipeline(body.question, body.companies, body.years)
+        outcome, trace = r["outcome"], r["trace"]
+        if outcome["status"] == "too_many_combos":
             raise HTTPException(422, outcome["message"])
-        try:
-            with capacity():
-                search = Search()
-                with closing(search.db):
-                    ready = {(c, y) for (c, y), r in search.reports.items() if r["enabled"]
-                             and (not codes or c in codes) and (not years or y in years)}
-                    if not ready:
-                        outcome.update(status="no_reports",
-                                       message="所选范围暂无已启用的报告，请调整公司或报告年度。")
-                        return respond(trace, [], outcome["message"], debug=body.debug)
-                    try:
-                        # 查询分解（① 范围解析之后）：复合问题拆子问题+同义扩展；失败/超时回退单路检索。
-                        texts = [q]
-                        if decompose.enabled():
-                            with trace.stage("decompose"):
-                                subs, error = decompose.plan(q)
-                                usage = bailian.usage_record()
-                                if subs and len(subs) > 1:
-                                    texts = subs
-                                trace.set("decompose", sub_queries=texts, fallback=subs is None,
-                                          error=error, model=bailian.CHAT,
-                                          cached=subs is not None and usage is None, usage=usage)
-                        vectors = search.prepare(bailian.DEFAULT, texts, trace=trace)
-                        # 单问题走原始单路路径（queries=None）；多路按子问题逐路召回。
-                        queries = list(zip(texts, vectors)) if len(texts) > 1 else None
-                        floor = routing.score_floor()
-                        # Web 检索恒经重排（Question 已无 rerank 参数）；CLI/评测经 --rerank 自行控制。
-                        hits = search.rank(q, filters, None if queries else vectors[0],
-                                           rerank=True, k=8, trace=trace, floor=floor,
-                                           queries=queries)
-                        if routing.off_scope(hits, floor):
-                            # 召回后分数门槛判超范围：跳过重排与生成，返回客服话术。
-                            outcome.update(status="off_scope", message=routing.REPLY_OFF_SCOPE)
-                            return respond(trace, [], routing.REPLY_OFF_SCOPE, debug=body.debug)
-                        if not hits:
-                            outcome.update(status="empty_recall", message=EMPTY)
-                            return respond(trace, [], EMPTY, debug=body.debug)
-                        facts, missing = grounded(q, hits, search, filters, trace=trace,
-                                                  sub_queries=texts if len(texts) > 1 else None)
-                    except bailian.ServiceError as exc:
-                        logger.warning("upstream unavailable: %s", exc)
-                        outcome.update(status="upstream_error",
-                                       message="模型服务或向量索引暂不可用，请联系管理员检查配置。")
-                        if body.debug:
-                            # 上游故障：已完成阶段的部分过程随 503 返回。
-                            return JSONResponse(status_code=503, content={
-                                "message": outcome["message"],
-                                "pipeline": trace.to_dict()})
-                        # debug=false 响应与现状完全一致：保持 {"detail": …}，无 pipeline。
-                        raise HTTPException(503, outcome["message"]) from None
-                    # grounded 只返回已过逐字校验的 facts，条数与 result 一致；
-                    # 输出过滤先于引用入库，被拦回答不计入引用统计。
-                    message = " ".join(missing) if facts else EMPTY
-                    leak = routing.prompt_leak([claim for _, claim, _ in facts] + [message])
-                    if leak:
-                        # 生成后输出过滤（L2 防泄露）：整条响应替换为安全话术，⑦ 如实标记。
-                        trace.set("generate", leak={"hit": leak})
-                        outcome.update(status="leak_filtered", message=routing.REPLY_LEAK)
-                        return respond(trace, [], routing.REPLY_LEAK, debug=body.debug)
-                    result = []
-                    with search.db.transaction():
-                        for c, claim, quote in facts:
-                            r = search.reports[c.code, c.year]
-                            search.db.execute("""INSERT INTO citations(report_id,page) VALUES (%s,%s)
-                                ON CONFLICT(report_id,page) DO UPDATE SET cited_at=now()""", (r["id"], c.page))
-                            result.append(dict(id=r["id"], code=c.code, name=c.name, year=c.year,
-                                               title=r["title"], pages=r["pages"], page=c.page,
-                                               section=search.heading(c, quote), claim=claim, quote=quote))
-                    outcome.update(status="ok" if result else "no_facts", facts=result, message=message)
-                    return respond(trace, result, message, debug=body.debug)
-        except HTTPException as exc:
-            if exc.status_code == 429:  # 并发上限：单独标记，便于区分负载与故障。
-                outcome.update(status="busy", message=str(exc.detail))
-            raise
+        if outcome["status"] == "upstream_error":
+            if body.debug:
+                # 上游故障：已完成阶段的部分过程随 503 返回。
+                return JSONResponse(status_code=503, content={
+                    "message": outcome["message"], "pipeline": trace.to_dict()})
+            # debug=false 响应与现状完全一致：保持 {"detail": …}，无 pipeline。
+            raise HTTPException(503, outcome["message"]) from None
+        if outcome["status"] == "busy":
+            raise HTTPException(429, outcome["message"])
+        return respond(trace, outcome["facts"], outcome["message"], debug=body.debug)
     finally:
-        tracing.record(question=q, pipeline=trace, index=INDEX, status=outcome["status"],
-                       scope=outcome["scope"], facts=outcome["facts"], message=outcome["message"],
+        outcome = r["outcome"] if r else {"status": "error", "scope": ([], []),
+                                          "facts": [], "message": ""}
+        tracing.record(question=body.question, pipeline=r["trace"] if r else None,
+                       index=INDEX, status=outcome["status"], scope=outcome["scope"],
+                       facts=outcome["facts"], message=outcome["message"],
                        duration_ms=round((time.perf_counter() - started) * 1000, 1))
+
+
+class _Aborted(Exception):
+    """客户端已断开：worker 内部中止信号，绝不外泄为错误响应。"""
+
+
+class _LeakCut(Exception):
+    """流式合成命中提示词指纹：立即切断，指纹随异常上抛供埋点记录。"""
+
+    def __init__(self, fingerprint):
+        super().__init__(fingerprint)
+        self.fingerprint = fingerprint
+
+
+# 流式端点的错误态：与 /ask 的 HTTP 状态码口径一致，但以 error 事件送达。
+_STREAM_ERROR_STATUSES = ("too_many_combos", "busy", "upstream_error")
+
+
+def _sse(event, data):
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _synthesize(q, facts, trace, publish, cancelled):
+    """阶段二合成：把已通过逐字+原页复核的编号 facts 交给 qwen-flash 流式改写为
+    连贯中文回答。delta 经缓冲滞后指纹扫描（LeakScanner）后才发布，命中即切断。
+    返回 dict(text=已放行全文, usage=用量摘要, leak=命中指纹或 None)。"""
+    numbered = [{"编号": i, "内容": f["claim"],
+                 "来源": f"{f['name']}（{f['code']}）{f['year']}年 第{f['page']}页"}
+                for i, f in enumerate(facts, 1)]
+    messages = [{"role": "system", "content": search.SYNTHESIS_PROMPT},
+                {"role": "user", "content": json.dumps({"问题": q, "事实": numbered},
+                                                       ensure_ascii=False)}]
+    scanner = routing.LeakScanner()
+    state = {"text": "", "usage": None, "leak": None, "cached": False}
+
+    def on_delta(chunk):
+        if cancelled.is_set():
+            raise _Aborted()
+        state["text"] += chunk  # 上游原文（埋点用，含未放行部分）
+        safe, hit = scanner.feed(chunk)
+        if hit:
+            raise _LeakCut(hit)
+        if safe:
+            publish(("delta", {"text": safe}))
+
+    with trace.stage("synthesis"):
+        try:
+            _text, usage, cached = bailian.generate_stream(messages, on_delta)
+            state["usage"], state["cached"] = usage, cached
+            if cached:
+                # 缓存命中：完整文本一次性回放（整段扫描，命中同样切断）
+                state["text"] += _text
+                safe, hit = scanner.scan(_text)
+            else:
+                safe, hit = scanner.flush()
+            if hit:
+                raise _LeakCut(hit)
+            if safe:
+                publish(("delta", {"text": safe}))
+        except _LeakCut as cut:
+            state["leak"] = cut.fingerprint
+    fields = dict(model=bailian.CHAT, cached=state["cached"], usage=state["usage"],
+                  raw=state["text"])
+    if state["leak"]:
+        fields["leak"] = {"hit": state["leak"]}
+    trace.set("synthesis", **fields)
+    return state
+
+
+def _stream_worker(body, publish, cancelled):
+    """SSE 事件生产者：跑在后台线程，把管线进度与阶段二增量推给响应生成器。
+    客户端断开（cancelled 置位）即中止上游，后台静默收尾、不再发送。"""
+    started = time.perf_counter()
+    result, status = None, "error"
+    try:
+        def on_stage(data):
+            if cancelled.is_set():
+                raise _Aborted()
+            publish(("stage", data))
+
+        result = run_pipeline(body.question, body.companies, body.years, on_stage=on_stage)
+        outcome, trace = result["outcome"], result["trace"]
+        status = outcome["status"]
+        if status in _STREAM_ERROR_STATUSES:
+            publish(("error", {"message": outcome["message"]}))
+            return
+        done = {"ms": _elapsed(started), "usage": None, "message": outcome["message"]}
+        if status == "ok" and outcome["facts"]:
+            publish(("citations", {"facts": outcome["facts"]}))
+            synthesized = _synthesize(body.question, outcome["facts"], trace,
+                                      publish, cancelled)
+            if synthesized["leak"]:
+                # 流式泄露防护（L2）：切断后改发安全话术，整条回答按被拦处理。
+                outcome.update(status="leak_filtered", message=routing.REPLY_LEAK)
+                status = "leak_filtered"
+                done.update(message=routing.REPLY_LEAK, replaced=True)
+            elif not synthesized["text"]:
+                done["message"] = EMPTY  # 合成为空视同证据不足
+            else:
+                done["usage"] = synthesized["usage"]
+            if body.debug:
+                done["pipeline"] = trace.to_dict()
+            publish(("done", done))
+            return
+        if body.debug:
+            done["pipeline"] = trace.to_dict()
+        publish(("done", done))
+    except _Aborted:
+        status = "cancelled"  # 客户端断开：中止上游并静默收尾，只如实上报埋点。
+    except Exception as exc:
+        logger.error("stream request failed error=%s", type(exc).__name__)
+        publish(("error", {"message": "服务暂不可用，请检查数据库和应用状态。"}))
+        status = "error"
+    finally:
+        publish(("end", None))
+        duration = round((time.perf_counter() - started) * 1000, 1)
+        if result is not None:
+            outcome = result["outcome"]
+            tracing.record(question=body.question, pipeline=result["trace"], index=INDEX,
+                           status=status, scope=outcome["scope"], facts=outcome["facts"],
+                           message=outcome["message"], duration_ms=duration)
+        else:
+            tracing.record(question=body.question, pipeline=None, index=INDEX, status=status,
+                           scope=([], []), facts=[], message="", duration_ms=duration)
+
+
+@app.post("/ask/stream")
+async def ask_stream(body: Question, request: Request):
+    """SSE 流式问答（两阶段：先按 /ask 同源管线校验 facts，再流式合成回答）。
+    事件：stage（阶段完成）→ citations（校验通过的引用）→ delta（文本增量）→
+    done（耗时+用量；replaced 表示流式泄露拦截后改发安全话术）；失败发 error。"""
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+    cancelled = threading.Event()
+
+    def publish(item):
+        loop.call_soon_threadsafe(queue.put_nowait, item)
+
+    # worker 在端点内即时启动：即便响应未来得及建立，管线也会完整收尾并上报埋点。
+    threading.Thread(target=_stream_worker, args=(body, publish, cancelled),
+                     name="ask-stream", daemon=True).start()
+
+    async def events():
+        try:
+            while True:
+                try:
+                    if await request.is_disconnected():
+                        cancelled.set()
+                        return
+                except Exception:  # 断连探测失败不阻断回答流
+                    pass
+                try:
+                    kind, data = await asyncio.wait_for(queue.get(), timeout=0.5)
+                except asyncio.TimeoutError:
+                    continue
+                if kind == "end":
+                    return
+                yield _sse(kind, data)
+        finally:
+            cancelled.set()  # 任何退出路径都中止上游，后台不再发送
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"X-Accel-Buffering": "no"})
 
 
 @app.get("/admin")

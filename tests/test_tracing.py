@@ -304,6 +304,43 @@ class ChildObservationTests(TracingEnv, unittest.TestCase):
         all_spans = self.spans(self.server.requests[0])
         self.assertEqual([c["name"] for c in all_spans], ["ask"])  # 只有根观测
 
+    def test_synthesis_child_carries_usage(self):
+        """流式问答的阶段二合成进成本子观测；泄露拦截同样记漏标记。"""
+        t = PipelineTrace()
+        t.stages.update({
+            "generate": {"ms": 8.0, "model": bailian.CHAT, "cached": True, "usage": None},
+            "synthesis": {"ms": 5.0, "model": bailian.CHAT, "cached": False,
+                          "usage": {"total": 120, "output": 60}, "raw": "合成的原始文本"}})
+        thread = self.record(pipeline=t)
+        self.assertIsNotNone(thread)
+        thread.join(5)
+        path, body = self.server.requests[0]
+        all_spans = self.spans((path, body))
+        self.assertEqual([c["name"] for c in all_spans[1:]], ["合成"])
+        synth = self.attributes(all_spans[1])
+        self.assertEqual(synth["langfuse.observation.type"], "generation")
+        self.assertEqual(synth["gen_ai.request.model"], bailian.CHAT)
+        self.assertEqual(synth["gen_ai.usage.input_tokens"], "60")   # 120 - 60
+        self.assertEqual(synth["gen_ai.usage.output_tokens"], "60")
+        self.assertEqual(synth["gen_ai.usage.total_tokens"], "120")
+        attrs = self.attributes(self.one_span((path, body)))
+        self.assertEqual(attrs["langfuse.trace.metadata.usage_synthesis_total"], "120")
+        self.assertEqual(attrs["langfuse.trace.metadata.usage_synthesis_output"], "60")
+        self.assertNotIn("usage_generate_total", attrs)  # 缓存命中无用量
+        self.assertNotIn("合成的原始文本", body.decode("utf-8"))  # raw 不进 payload
+
+    def test_synthesis_leak_marks_metadata(self):
+        t = PipelineTrace()
+        t.stages.update({
+            "generate": {"ms": 8.0, "model": bailian.CHAT, "cached": True},
+            "synthesis": {"ms": 5.0, "model": bailian.CHAT, "cached": False,
+                          "leak": {"hit": "返回JSON"}}})
+        thread = self.record(pipeline=t)
+        self.assertIsNotNone(thread)
+        thread.join(5)
+        attrs = self.attributes(self.one_span(self.server.requests[0]))
+        self.assertEqual(attrs["langfuse.trace.metadata.leak_filtered"], "true")
+
 
 class AskTracingTests(TracingEnv, unittest.TestCase):
     """/ask 端到端：埋点开启/关闭/端点故障下，答案不变且每次请求恰好一条 trace。"""

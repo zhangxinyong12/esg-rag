@@ -64,7 +64,7 @@ def _metadata(pipeline, index, status, duration_ms, facts):
     for name, stage in stages.items():
         if "ms" in stage:
             meta[f"stage_{name}_ms"] = stage["ms"]
-    for name in ("embed", "rerank", "generate"):
+    for name in ("embed", "rerank", "generate", "synthesis"):
         stage = stages.get(name) or {}
         if "cached" in stage:
             meta[f"cached_{name}"] = stage["cached"]
@@ -85,7 +85,7 @@ def _metadata(pipeline, index, status, duration_ms, facts):
         meta["sub_queries"] = decompose_stage["sub_queries"]
     if decompose_stage.get("fallback"):
         meta["decompose_fallback"] = True
-    if (stages.get("generate") or {}).get("leak"):
+    if (stages.get("generate") or {}).get("leak") or (stages.get("synthesis") or {}).get("leak"):
         meta["leak_filtered"] = True
     return {k: v for k, v in meta.items() if v is not None}
 
@@ -106,8 +106,8 @@ def _attributes(question, pipeline, index, status, scope, facts, message, durati
     return attrs
 
 
-# 子观测按流水线顺序上报；名称与阶段一一对应。
-_CHILDREN = (("embed", "嵌入"), ("rerank", "重排"), ("generate", "生成"))
+# 子观测按流水线顺序上报；名称与阶段一一对应（synthesis 为流式问答的阶段二合成）。
+_CHILDREN = (("embed", "嵌入"), ("rerank", "重排"), ("generate", "生成"), ("synthesis", "合成"))
 
 
 def _child_span(trace_id, parent_id, name, stage, root_start):
