@@ -7,15 +7,36 @@ import time
 import unittest
 import unittest.mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
 
-from src.rag import tracing
+from fastapi import HTTPException
+
+from src.rag import bailian, tracing
+from src.rag.api import Question, ask
+from src.rag.database import INDEX
 from src.rag.pipeline_trace import PipelineTrace
 from src.rag.search import PROMPT
+from test_pipeline_trace import fake_search
 
 Q = "贵州茅台2025年怎样处理酿酒副产物？"
 CLAIM = "利用酿酒副产物开发可降解材料"
 QUOTE = "酿酒副产物转化为可降解材料"
 CHUNK_TEXT = "酿酒副产物转化为可降解材料。回收体系覆盖全部生产基地。"
+FACT = dict(source="600519-2025-41", claim=CLAIM, quote=QUOTE)
+ROWS = dict(bm25=[(11, "600519", 2025, 41, 3.25)],
+            dense=[(11, "600519", 2025, 41, 0.1)],
+            chunks=[(11, "600519", "贵州茅台", 2025, 41, "环境", CHUNK_TEXT, None)],
+            pages=[(CHUNK_TEXT,)])
+
+
+def wait_request(server, timeout=5.0):
+    """轮询等待埋点请求到达 mock OTLP 服务（发送在后台线程，完成时机不定）。"""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if server.requests:
+            return server.requests[0]
+        time.sleep(0.05)
+    raise AssertionError("埋点请求未到达 mock OTLP 服务")
 
 
 class FakeOTLP(ThreadingHTTPServer):
@@ -202,6 +223,94 @@ class SendTests(TracingEnv, unittest.TestCase):
             self.assertIsNotNone(thread)
             thread.join(5)
         self.assertTrue(any("HTTP 500" in m for m in captured.output))
+
+
+class AskTracingTests(TracingEnv, unittest.TestCase):
+    """/ask 端到端：埋点开启/关闭/端点故障下，答案不变且每次请求恰好一条 trace。"""
+
+    def ask_pair(self):
+        """返回（关闭埋点的对照响应, 开启埋点的响应），两次调用的其余条件完全一致。"""
+        with unittest.mock.patch.dict(os.environ, {"LANGFUSE_TRACING_ENABLED": "false"}):
+            control = ask(Question(question=Q))
+        traced = ask(Question(question=Q))
+        return control, traced
+
+    @patch.object(bailian, "queries", return_value=["[0.1]"])
+    @patch.object(bailian, "generate", return_value={"facts": [FACT]})
+    @patch.object(bailian, "last_usage", return_value=("qwen-flash", "answer", 88, 41))
+    @patch.object(bailian, "rerank", return_value=[0])
+    @patch("src.rag.api.Search", return_value=fake_search(**ROWS))
+    def test_ask_success_sends_one_trace(self, *mocks):
+        control, traced = self.ask_pair()
+        self.assertEqual(traced["facts"], control["facts"])  # 埋点不改答案
+        self.assertEqual(traced["message"], control["message"])
+        self.assertNotIn("pipeline", traced)  # debug=false 响应结构与现状一致
+        path, body = wait_request(self.server)
+        self.assertEqual(len(self.server.requests), 1)  # 每次请求恰好一条 trace
+        self.assertEqual(path, "/api/public/otel/v1/traces")
+        attrs = self.attributes(self.one_span((path, body)))
+        self.assertEqual(json.loads(attrs["langfuse.observation.input"]),
+                         {"question": Q, "companies": ["600519"], "years": [2025]})
+        output = json.loads(attrs["langfuse.observation.output"])
+        self.assertEqual(output["message"], control["message"])
+        self.assertEqual(output["facts"], [{"claim": CLAIM, "company": "贵州茅台",
+                                            "year": 2025, "page": 41}])
+        self.assertEqual(attrs["langfuse.trace.metadata.status"], "ok")
+        self.assertEqual(attrs["langfuse.trace.metadata.index"], INDEX)
+        self.assertEqual(attrs["langfuse.trace.metadata.candidates_facts"], "1")
+        self.assertIn("langfuse.trace.metadata.stage_generate_ms", attrs)
+        self.assertIn("langfuse.trace.metadata.usage_generate_total", attrs)
+        self.assertIn("langfuse.trace.metadata.cached_rerank", attrs)
+
+    @patch.object(bailian, "queries", return_value=["[0.1]"])
+    @patch.object(bailian, "generate", return_value={"facts": [FACT]})
+    @patch.object(bailian, "last_usage", return_value=("qwen-flash", "answer", 88, 41))
+    @patch.object(bailian, "rerank", return_value=[0])
+    @patch("src.rag.api.Search", return_value=fake_search(**ROWS))
+    def test_ask_survives_endpoint_500(self, *mocks):
+        self.server.code = 500
+        control, traced = self.ask_pair()
+        self.assertEqual(traced["facts"], control["facts"])
+        self.assertEqual(traced["message"], control["message"])
+        wait_request(self.server)
+
+    @patch.object(bailian, "queries", return_value=["[0.1]"])
+    @patch.object(bailian, "generate", return_value={"facts": [FACT]})
+    @patch.object(bailian, "last_usage", return_value=("qwen-flash", "answer", 88, 41))
+    @patch.object(bailian, "rerank", return_value=[0])
+    @patch("src.rag.api.Search", return_value=fake_search(**ROWS))
+    def test_ask_survives_slow_endpoint(self, *mocks):
+        self.server.delay = 1.0
+        with unittest.mock.patch.object(tracing, "_TIMEOUT", 0.3):
+            control, traced = self.ask_pair()  # ask 不等待上报：先于超时返回
+        self.assertEqual(traced["facts"], control["facts"])
+        wait_request(self.server)  # 请求已到达，响应超时被弃
+
+    @patch.object(bailian, "queries", return_value=["[0.1]"])
+    @patch.object(bailian, "generate", return_value={"facts": [FACT]})
+    @patch.object(bailian, "rerank", return_value=[0])
+    @patch("src.rag.api.Search", return_value=fake_search(**ROWS))
+    def test_ask_env_off_never_sends(self, *mocks):
+        with unittest.mock.patch.dict(os.environ, {"LANGFUSE_TRACING_ENABLED": "false"}):
+            r = ask(Question(question=Q))
+        self.assertTrue(r["facts"] and r["facts"][0]["claim"] == CLAIM)
+        time.sleep(0.2)
+        self.assertEqual(self.server.requests, [])
+
+    @patch.object(bailian, "queries", return_value=["[0.1]"])
+    @patch.object(bailian, "generate", side_effect=bailian.ServiceError("上游故障"))
+    @patch.object(bailian, "last_usage", return_value=("qwen-flash", "answer", 88, 41))
+    @patch.object(bailian, "rerank", return_value=[0])
+    @patch("src.rag.api.Search", return_value=fake_search(**ROWS))
+    def test_ask_upstream_error_still_traced(self, *mocks):
+        with self.assertRaises(HTTPException) as ctx:
+            ask(Question(question=Q))
+        self.assertEqual(ctx.exception.status_code, 503)
+        attrs = self.attributes(self.one_span(wait_request(self.server)))
+        self.assertEqual(attrs["langfuse.trace.metadata.status"], "upstream_error")
+        output = json.loads(attrs["langfuse.observation.output"])
+        self.assertEqual(output["facts"], [])
+        self.assertIn("暂不可用", output["message"])
 
 
 if __name__ == "__main__":

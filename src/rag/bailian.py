@@ -168,6 +168,12 @@ def last_usage():
     return getattr(_local, "last_usage", None)
 
 
+def usage_record():
+    """本次请求的用量摘要；None 即命中缓存或未发起调用。必须在对应调用后立即读取。"""
+    usage = last_usage()
+    return None if usage is None else {"total": usage[2], "output": usage[3]}
+
+
 def last_response():
     # 全过程面板用：本次请求的原始响应（缓存命中时为缓存载荷）。只读，不进日志。
     return getattr(_local, "last_response", None)

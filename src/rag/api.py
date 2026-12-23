@@ -5,6 +5,7 @@ import logging
 import os
 import secrets
 import threading
+import time
 from contextlib import closing, contextmanager
 
 import pypdfium2 as pdf
@@ -13,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import admin, bailian
+from . import admin, bailian, tracing
 from .corpus import source_path
 from .database import connect, INDEX
 from .index import digest
@@ -132,10 +133,10 @@ def capacity():
         slots.release()
 
 
-def respond(trace, facts, message):
+def respond(trace, facts, message, *, debug=False):
     # debug=false 时响应结构与现状完全一致：不出现 pipeline 键。
     body = {"facts": facts, "message": message}
-    if trace:
+    if debug:
         body["pipeline"] = trace.to_dict()
     return body
 
@@ -143,47 +144,70 @@ def respond(trace, facts, message):
 @app.post("/ask")
 def ask(body: Question):
     q = body.question
-    trace = PipelineTrace() if body.debug else None
+    started = time.perf_counter()
+    trace = PipelineTrace()  # 埋点全程收集各阶段数据；仅 debug 时进入响应。
+    outcome = {"status": "error", "scope": ([], []), "facts": [], "message": ""}
     try:
-        filters = codes, years = scope(q, body.companies, body.years, trace=trace)
-    except ValueError as exc:
-        return respond(trace, [], str(exc))
-    if len(codes or [None])*len(years or [None]) > 6:
-        # 纯校验拒绝，任何步骤未执行：与现状一致，不带 pipeline。
-        raise HTTPException(422, "请缩小范围，每次最多比较 6 个公司与年度组合。")
-    with capacity():
-        search = Search()
-        with closing(search.db):
-            ready = {(c, y) for (c, y), r in search.reports.items() if r["enabled"]
-                     and (not codes or c in codes) and (not years or y in years)}
-            if not ready:
-                return respond(trace, [], "所选范围暂无已启用的报告，请调整公司或报告年度。")
-            try:
-                vector = search.prepare(bailian.DEFAULT, [q], trace=trace)[0]
-                # Web 检索恒经重排（Question 已无 rerank 参数）；CLI/评测经 --rerank 自行控制。
-                hits = search.rank(q, filters, vector, rerank=True, k=8, trace=trace)
-                if not hits:
-                    return respond(trace, [], EMPTY)
-                facts, missing = grounded(q, hits, search, filters, trace=trace)
-            except bailian.ServiceError as exc:
-                logger.warning("upstream unavailable: %s", exc)
-                if trace:
-                    # 上游故障：已完成阶段的部分过程随 503 返回。
-                    return JSONResponse(status_code=503, content={
-                        "message": "模型服务或向量索引暂不可用，请联系管理员检查配置。",
-                        "pipeline": trace.to_dict()})
-                # debug=false 响应与现状完全一致：保持 {"detail": …}，无 pipeline。
-                raise HTTPException(503, "模型服务或向量索引暂不可用，请联系管理员检查配置。") from None
-            result = []
-            with search.db.transaction():
-                for c, claim, quote in facts:
-                    r = search.reports[c.code, c.year]
-                    search.db.execute("""INSERT INTO citations(report_id,page) VALUES (%s,%s)
-                        ON CONFLICT(report_id,page) DO UPDATE SET cited_at=now()""", (r["id"], c.page))
-                    result.append(dict(id=r["id"], code=c.code, name=c.name, year=c.year,
-                                       title=r["title"], pages=r["pages"], page=c.page,
-                                       section=search.heading(c, quote), claim=claim, quote=quote))
-            return respond(trace, result, " ".join(missing) if result else EMPTY)
+        try:
+            filters = codes, years = scope(q, body.companies, body.years, trace=trace)
+        except ValueError as exc:
+            outcome.update(status="scope_error", message=str(exc))
+            return respond(trace, [], str(exc), debug=body.debug)
+        outcome["scope"] = (sorted(codes), sorted(years))
+        if len(codes or [None])*len(years or [None]) > 6:
+            # 纯校验拒绝，任何步骤未执行：与现状一致，不带 pipeline。
+            outcome.update(status="too_many_combos",
+                           message="请缩小范围，每次最多比较 6 个公司与年度组合。")
+            raise HTTPException(422, outcome["message"])
+        try:
+            with capacity():
+                search = Search()
+                with closing(search.db):
+                    ready = {(c, y) for (c, y), r in search.reports.items() if r["enabled"]
+                             and (not codes or c in codes) and (not years or y in years)}
+                    if not ready:
+                        outcome.update(status="no_reports",
+                                       message="所选范围暂无已启用的报告，请调整公司或报告年度。")
+                        return respond(trace, [], outcome["message"], debug=body.debug)
+                    try:
+                        vector = search.prepare(bailian.DEFAULT, [q], trace=trace)[0]
+                        # Web 检索恒经重排（Question 已无 rerank 参数）；CLI/评测经 --rerank 自行控制。
+                        hits = search.rank(q, filters, vector, rerank=True, k=8, trace=trace)
+                        if not hits:
+                            outcome.update(status="empty_recall", message=EMPTY)
+                            return respond(trace, [], EMPTY, debug=body.debug)
+                        facts, missing = grounded(q, hits, search, filters, trace=trace)
+                    except bailian.ServiceError as exc:
+                        logger.warning("upstream unavailable: %s", exc)
+                        outcome.update(status="upstream_error",
+                                       message="模型服务或向量索引暂不可用，请联系管理员检查配置。")
+                        if body.debug:
+                            # 上游故障：已完成阶段的部分过程随 503 返回。
+                            return JSONResponse(status_code=503, content={
+                                "message": outcome["message"],
+                                "pipeline": trace.to_dict()})
+                        # debug=false 响应与现状完全一致：保持 {"detail": …}，无 pipeline。
+                        raise HTTPException(503, outcome["message"]) from None
+                    result = []
+                    with search.db.transaction():
+                        for c, claim, quote in facts:
+                            r = search.reports[c.code, c.year]
+                            search.db.execute("""INSERT INTO citations(report_id,page) VALUES (%s,%s)
+                                ON CONFLICT(report_id,page) DO UPDATE SET cited_at=now()""", (r["id"], c.page))
+                            result.append(dict(id=r["id"], code=c.code, name=c.name, year=c.year,
+                                               title=r["title"], pages=r["pages"], page=c.page,
+                                               section=search.heading(c, quote), claim=claim, quote=quote))
+                    message = " ".join(missing) if result else EMPTY
+                    outcome.update(status="ok" if result else "no_facts", facts=result, message=message)
+                    return respond(trace, result, message, debug=body.debug)
+        except HTTPException as exc:
+            if exc.status_code == 429:  # 并发上限：单独标记，便于区分负载与故障。
+                outcome.update(status="busy", message=str(exc.detail))
+            raise
+    finally:
+        tracing.record(question=q, pipeline=trace, index=INDEX, status=outcome["status"],
+                       scope=outcome["scope"], facts=outcome["facts"], message=outcome["message"],
+                       duration_ms=round((time.perf_counter() - started) * 1000, 1))
 
 
 @app.get("/admin")

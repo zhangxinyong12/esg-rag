@@ -117,7 +117,9 @@ class Search:
         with trace.stage("embed") if trace else nullcontext():
             vectors = bailian.queries(self.db, model, questions, cached_only)
         if trace:
-            trace.set("embed", model=model, cached=cached)
+            # cached=True 时未发起嵌入调用；False 则 queries 刚调用过，用量就近读取才不失真。
+            trace.set("embed", model=model, cached=cached,
+                      usage=None if cached else bailian.usage_record())
         return vectors
 
     def rank(self, question, filters, vector=None, *, dense_only=False, rerank=False, k=10, trace=None):
@@ -203,11 +205,12 @@ class Search:
                     buckets[group(c.code, c.year)].append(c)
                 candidates = interleave(buckets.values())
             if trace:
-                # 重排分取自百炼原始响应；last_usage 为 None 即本次命中缓存。
+                # 重排分取自百炼原始响应；用量为 None 即本次命中缓存。
                 results = (bailian.last_response() or {}).get("output", {}).get("results", [])
                 scores = {r.get("index"): r.get("relevance_score") for r in results}
+                usage = bailian.usage_record()
                 trace.set("rerank", enabled=True, model=bailian.RERANK,
-                          cached=bailian.last_usage() is None,
+                          cached=usage is None, usage=usage,
                           candidates=[{"key": entered[i].key, "rerank_score": scores.get(i),
                                        "rank_fusion": i + 1, "rank_rerank": pos}
                                       for pos, i in enumerate(order, 1)])
