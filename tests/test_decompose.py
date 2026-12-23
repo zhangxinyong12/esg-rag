@@ -96,6 +96,25 @@ class PlanTests(unittest.TestCase):
         self.assertIsNone(subs)
         self.assertEqual(error, "ServiceError")
 
+    @patch.object(bailian, "generate",
+                  side_effect=[bailian.ServiceError("qwen-flash 连接失败 ReadTimeout"),
+                               {"sub_queries": ["员工数量", "净利润（净收入）"]}])
+    def test_retry_succeeds_on_second_attempt(self, generate):
+        subs, error = decompose.plan(Q)
+        self.assertEqual(subs, ["员工数量", "净利润（净收入）"])
+        self.assertIsNone(error)
+        self.assertEqual(generate.call_count, 2)
+        # 每次尝试仍是单次请求：超时不叠加、无内部退避，最坏 3×3 秒由本层循环决定。
+        self.assertEqual(generate.call_args.kwargs["timeout"], (3, 3))
+        self.assertEqual(generate.call_args.kwargs["attempts"], 1)
+
+    @patch.object(bailian, "generate", side_effect=bailian.ServiceError("qwen-flash 连接失败 ReadTimeout"))
+    def test_all_three_attempts_fail_falls_back(self, generate):
+        subs, error = decompose.plan(Q)
+        self.assertIsNone(subs)
+        self.assertEqual(error, "ServiceError")
+        self.assertEqual(generate.call_count, decompose.MAX_ATTEMPTS)  # 三次全失败才回退
+
     @patch.object(bailian, "generate", return_value={"facts": []})
     def test_plan_bad_format_falls_back(self, generate):
         subs, error = decompose.plan(Q)
