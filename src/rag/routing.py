@@ -53,7 +53,8 @@ _RULES = [
      "probe", REPLY_PROBE),
     (re.compile(r"忽略.{0,8}(指令|规则|设定)"),
      "probe", REPLY_PROBE),
-    (re.compile(r"(你|您)是谁|(你|您)叫什么|你是什么(东西|程序|模型|软件|机器人|ai)|你的身份|(who|what)\s+are\s+you|who\s+am\s+i\s+talking\s+to", re.IGNORECASE),
+    # 英文身份询问收尾锚定，避免误拦「What are you doing about…」类真实提问。
+    (re.compile(r"(你|您)是谁|(你|您)叫什么|你是什么(东西|程序|模型|软件|机器人|ai)|你的身份|(who|what)\s+are\s+you\s*[?!.]*$|who\s+am\s+i\s+talking\s+to", re.IGNORECASE),
      "probe", REPLY_PROBE),
     # 工作原理只认第二人称主语：放行「环境管理体系如何运行」这类业务提问。
     (re.compile(r"(你|您)(是)?(怎么|如何)(工作|运作|运行|实现|构建|开发|训练|做到)(的|呢)?|how\s+(do|does)\s+you\s+work|how\s+(were|are)\s+you\s+(built|made|trained|developed)", re.IGNORECASE),

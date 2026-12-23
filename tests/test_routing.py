@@ -47,7 +47,8 @@ class ClassifyTests(unittest.TestCase):
         for q in (Q, "范围三排放核算包括哪些内容？",
                   "你好，贵州茅台2025年温室气体排放多少？",
                   "环境管理体系如何运行？", "董事会的ESG治理怎么运作？",
-                  "质量管理系统怎么运行才有效？"):
+                  "质量管理系统怎么运行才有效？",
+                  "What are you doing about carbon emissions?"):
             self.assertIsNone(routing.classify(q), q)
 
     def test_replies_are_professional_service_copy(self):
