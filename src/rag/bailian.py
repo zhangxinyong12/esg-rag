@@ -45,7 +45,7 @@ def client():
     return _local.session
 
 
-def request(path, model, purpose, **params):
+def request(path, model, purpose, timeout=(10, 90), attempts=5, **params):
     _local.last_usage = None
     _local.last_response = None
     cache = None
@@ -60,10 +60,10 @@ def request(path, model, purpose, **params):
                 return row[0]
     if os.getenv("ESG_OFFLINE") == "1":
         raise ServiceError(f"离线运行缺少 {model} 的响应缓存")
-    for attempt in range(5):
+    for attempt in range(attempts):
         try:
             r = client().post(BASE + path, json={"model": model, **params},
-                              allow_redirects=False, timeout=(10, 90))
+                              allow_redirects=False, timeout=timeout)
         except requests.RequestException as exc:
             if attempt < 3 and purpose in ("ocr", "document"):
                 time.sleep(2**attempt)
@@ -71,7 +71,7 @@ def request(path, model, purpose, **params):
             raise ServiceError(f"{model} 连接失败 {type(exc).__name__}") from None
         if r.status_code == 200:
             break
-        if r.status_code != 429 or attempt == 4:
+        if r.status_code != 429 or attempt == attempts - 1:
             raise ServiceError(f"{model} HTTP {r.status_code}")
         time.sleep(5 * 2**attempt)
     try:
@@ -200,8 +200,9 @@ def rerank(question, documents):
     return order
 
 
-def generate(messages):
+def generate(messages, timeout=(10, 90), attempts=5):
     data = request("/compatible-mode/v1/chat/completions", CHAT, "answer",
+                   timeout=timeout, attempts=attempts,
                    messages=messages, enable_thinking=False, temperature=0,
                    response_format={"type": "json_object"}, max_tokens=1600)
     try:
