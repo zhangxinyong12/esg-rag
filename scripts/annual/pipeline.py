@@ -203,8 +203,12 @@ def stage_build():
                 seq, prev = 0, rid
             if not find(u):
                 continue
+            ingested = db.execute("SELECT checksum FROM artifacts WHERE report_id=%s",
+                                  (rid,)).fetchone()
             pages, parts, record = parse(u)
             offset = u["offset"]
+            if ingested and ingested[0] == record["sha256"]:
+                continue  # 同版本解析包已入库，重复部分（如重复提交的切分）不再写库
             db.execute("""INSERT INTO artifacts VALUES (%s,%s,%s,%s) ON CONFLICT (report_id) DO UPDATE
                 SET checksum=EXCLUDED.checksum, version=EXCLUDED.version, path=EXCLUDED.path""",
                 (rid, record["sha256"], VERSION, record["path"]))
@@ -235,6 +239,8 @@ def stage_build():
 def stage_loop(daily_pages):
     """常驻循环：每日先尽力收集-OCR-入库已有成果，再用当日预算提交新单元，次日继续。"""
     while True:
+        with connect() as db:  # 报告行先行注册，build 的 FK 不依赖 submit 时序
+            register_reports(db, UNITS)
         stage_collect(wait_minutes=45)
         stage_ocr()
         try:
