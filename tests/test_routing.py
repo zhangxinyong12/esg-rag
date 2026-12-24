@@ -312,7 +312,7 @@ class LeakScannerTests(unittest.TestCase):
         self.assertIsNone(routing.prompt_leak([]))
         self.assertIsNone(routing.prompt_leak(["公司建立了环境管理体系。", "证据不足，无法比较。"]))
         self.assertEqual(routing.prompt_leak(["正常结论", "请返回JSON对象"]), "返回JSON")
-        self.assertEqual(routing.prompt_leak(["我是ESG报告研究助手"]), "ESG报告研究助手")
+        self.assertEqual(routing.prompt_leak(["我是财报研究助手"]), "财报研究助手")
 
     @patch("src.rag.tracing.record")
     @patch.object(bailian, "queries", return_value=["[0.1]"])
