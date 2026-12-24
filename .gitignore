@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 .venv/
+.venv-test/
 .rag/
 .pytest_cache/
 web/node_modules/
