@@ -45,11 +45,10 @@ class SelectionTests(unittest.TestCase):
 
     def test_questions_cover_comparisons(self):
         items = evaluate.cases()
-        self.assertEqual(len({x["question"] for x in items}), 50)
-        filters = [search.scope(x["question"]) for x in items]
-        self.assertEqual(sum(len(c)>1 for c, _ in filters), 10)
-        self.assertEqual(sum(len(y)>1 for _, y in filters), 10)
-        self.assertEqual(sum(len(x["evidence"]) for x in items), 70)
+        self.assertEqual(len({x["question"] for x in items}), 15)
+        # 评测集证据键与 annual schema 报告 ID 对应（600233 年报试点）。
+        self.assertTrue(all(x["question"].startswith("圆通速递") for x in items))
+        self.assertEqual(sum(len(x["evidence"]) for x in items), 15)
 
 
 class RetrievalTests(unittest.TestCase):

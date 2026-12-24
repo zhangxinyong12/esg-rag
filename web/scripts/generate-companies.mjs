@@ -1,111 +1,135 @@
 // 从仓库真实元数据生成两份产物：
 //   1) web/lib/whitelist.generated.ts —— 落地页公司覆盖清单（真实可查询口径：
-//      data/whitelist/000300.csv 圈定公司 × data/rag80.csv 登记的报告年度）
-//   2) docs/SEO-KEYWORDS.md —— 人类可读关键词清单（登记表口径，仅供所有者站外投放使用）
+//      data/raw/annual/annual-registry.json 登记的年报语料）
+//   2) docs/SEO-KEYWORDS.md —— 人类可读关键词清单（三章：财报业务 / 技术栈 / 交叉长尾）
 // Docker 镜像的构建上下文只有 web/：读不到 data/ 时保留仓库中已提交的生成文件并正常退出，
 // 因此本地构建总是以 data/ 实际内容为准，镜像构建回退到最近一次提交的清单。
-// 口径警告：登记表（downloads_*.json，296 家/1015 份）不代表可查询范围，禁止出现在公开页面；
-// 公开页面只允许使用白名单口径（20 家/80 份）。
+// 口径说明：物流快递行业 7 家公司 2020—2025 年度报告（极兔 2023 年上市，仅 2023 起有三份）。
 import fs from 'node:fs'
 import path from 'node:path'
 
 const webRoot = path.resolve(import.meta.dirname, '..')
 const repoRoot = path.resolve(webRoot, '..')
-// 披露年（downloads 文件名）：2023—2026 年披露的报告，报告年度跨 2022—2025。
-const PERIODS = [2023, 2024, 2025, 2026]
-// 与 web/lib/seo.ts 的 CORE_KEYWORDS 保持一致。
-const CORE_KEYWORDS = [
-  'ESG', 'ESG报告', 'ESG报告查询', 'ESG问答系统', 'ESG数据平台', '沪深300 ESG', 'A股ESG', '上市公司ESG报告',
-  '可持续发展报告', '社会责任报告', 'ESG披露', 'ESG评级', '双碳', '碳排放', '碳中和', '年报解读',
-  'ESG报告在线查询', 'ESG报告检索', 'ESG报告解读', 'ESG研究', 'ESG智能问答', '中文ESG报告',
-  '上市公司可持续发展报告', '上市公司社会责任报告', 'ESG报告原文', 'ESG报告溯源', '年报查询', '年度报告查询',
-  '公司ESG表现', 'ESG治理', 'ESG实践', 'ESG措施', 'ESG议题', 'ESG指标',
+const registryFile = path.join(repoRoot, 'data', 'raw', 'annual', 'annual-registry.json')
+
+// 与 web/lib/seo.ts 的三个关键词数组保持一致（meta keywords 用合并全集）。
+const BUSINESS_CORE = [
+  '财报', '财报查询', '财报问答系统', '财务报告查询', '财务数据分析', '年报', '年报查询', '年报解读',
+  '年度报告查询', '上市公司年报', '上市公司财务数据', '财务指标查询', '营业收入', '归母净利润',
+  '扣非净利润', '研发费用', '研发投入', '员工数量', '毛利率', '资产负债率', '经营现金流',
+  '每股收益', '净资产收益率', '财务报表', '合并利润表', '资产负债表', '财务指标对比',
+  '物流快递行业财报', '快递公司年报', '顺丰控股年报', '圆通速递年报', '申通快递年报',
+  '韵达股份年报', '德邦股份年报', '中通快递年报', '极兔速递年报',
 ]
+const TECH_KEYWORDS = [
+  'RAG', 'RAG agent', 'Agentic RAG', '检索增强生成', '智能体', 'AI 全栈', '全栈工程师',
+  'LLM 应用开发', 'AI 应用架构', '智能客服', '财务 RAG', '财报问答系统', 'RAG 评测',
+  'Next.js 全栈', 'FastAPI', 'pgvector', 'Langfuse',
+  '混合检索', 'BM25 向量混合检索', 'RRF 融合排序', '重排模型', '查询分解', '查询改写',
+  '意图路由', '引用溯源', '逐字校验', '原页复核', '幻觉抑制', '拒答策略',
+  '表格解析', '财报表格解析', 'OCR 财报数字', 'SSE 流式输出', '打字机效果',
+  '两阶段生成', '结构化指标直答', '指标表页码溯源', 'Langfuse 全链路追踪',
+  'token 成本核算', '提示词泄露防护', 'pytest 回归', '双切片对比评测', '盲测评估',
+  'RAG 幻觉怎么办', 'RAG 引用怎么溯源', '财务报表 RAG 怎么做', '多指标问题怎么拆解',
+  'RAG 评测指标有哪些', 'Recall@k 怎么算', 'MRR 怎么算', 'RAG 成本怎么算',
+  '大模型提示词泄露怎么防', 'SSE 流式输出怎么做', 'pgvector 混合检索怎么做',
+  'Next.js 怎么接 FastAPI', 'RAG 拒答策略怎么设计',
+]
+const CROSS_KEYWORDS = [
+  '物流行业 RAG', '快递行业 RAG', '快递行业智能客服', '物流供应链 RAG',
+  '财报智能问答系统', '上市公司财报 RAG', '年报智能问答', '财务报表 RAG 实现',
+  '财报问答 混合检索', '财报问答 引用溯源', '财报问答 拒答策略',
+  '财务指标 结构化抽取', '年报表格解析', '年报 OCR 识别', '财报 RAG 评测',
+  '快递公司财务对比问答', '多公司财报对比', '财报多指标并行问答',
+  'RAG 结构化与非结构化混合', '财报数字精确问答',
+]
+// 指标×公司×年度长尾（千级）：指标清单 × 7 家公司 × registry 实际年度全交叉 + 问句变体。
+const METRICS = ['营业收入', '归母净利润', '研发费用', '员工数量', '毛利率', '资产负债率', '经营现金流']
+const COMPANIES = ['顺丰控股', '圆通速递', '申通快递', '韵达股份', '德邦股份', '中通快递', '极兔速递']
+const companyLongtail = []
+for (const company of COMPANIES)
+  for (const metric of METRICS)
+    companyLongtail.push(`${company} ${metric}`)
 
-// CSV 仅取前几列（代码/名称/年度），各列本身不含半角逗号，直接切分即可。
-const readCsv = file => fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).slice(1).map(line => line.split(','))
-
-// —— 真实可查询口径：白名单圈定的公司 × rag80 登记的报告年度 ——
-// Docker 构建上下文没有 data/，文件缺失时保留已提交清单并退出，绝不让 prebuild 失败。
-const whitelistFile = path.join(repoRoot, 'data', 'whitelist', '000300.csv')
-const rag80File = path.join(repoRoot, 'data', 'rag80.csv')
-if (!fs.existsSync(whitelistFile) || !fs.existsSync(rag80File)) {
-  console.log('[seo] 未找到 data/whitelist/000300.csv 或 data/rag80.csv（如 Docker 构建上下文），保留已提交的生成清单。')
+// Docker 构建上下文没有 data/，registry 缺失时保留已提交清单并退出，绝不让 prebuild 失败。
+let registry = null
+try {
+  registry = JSON.parse(fs.readFileSync(registryFile, 'utf8'))
+} catch {
+  console.log('[seo] 未找到 annual-registry.json（如 Docker 构建上下文），保留已提交清单。')
   process.exit(0)
 }
-const whitelist = new Map(
-  readCsv(whitelistFile).map(([code, name]) => [code, {code, name, years: new Set()}]))
-for (const [code, , year] of readCsv(rag80File)) {
-  const entry = whitelist.get(code)
-  const y = Number(year)
-  if (entry && y) entry.years.add(y)
-}
 
-if (!whitelist.size) {
-  console.log('[seo] 白名单与报告清单交集为空，保留已提交的生成清单。')
-  process.exit(0)
+// —— 公司覆盖口径：registry 登记的年报按公司聚合年度 ——
+const companies = new Map()
+for (const entry of Object.values(registry)) {
+  const c = companies.get(entry.code) ?? {code: entry.code, name: entry.name, years: new Set()}
+  c.years.add(Number(entry.year))
+  companies.set(entry.code, c)
 }
-
-const whitelistList = [...whitelist.values()]
-  .filter(c => c.years.size)  // 只保留 rag80 中真实登记了报告的公司，得到可查询口径
+const whitelistList = [...companies.values()]
   .map(c => ({code: c.code, name: c.name, years: [...c.years].sort((a, b) => a - b)}))
   .sort((a, b) => a.code.localeCompare(b.code))
 
-const whitelistHeader = '// 由 web/scripts/generate-companies.mjs 从 data/whitelist/000300.csv × data/rag80.csv 自动生成，请勿手改；\n' +
-  '// 这是落地页对外展示的唯一口径：真实可查询的公司与报告年度。元数据变化时重新运行 `npm run build` 并提交更新。\n'
+// 公司 × 实际年度 × 指标 全交叉长尾 + 问句变体（千级）。
+for (const c of whitelistList)
+  for (const year of c.years)
+    for (const metric of METRICS) {
+      companyLongtail.push(`${c.name} ${year} ${metric}`)
+      companyLongtail.push(`${c.name} ${year} 年${metric}是多少`)
+    }
+for (const company of COMPANIES)
+  for (const t of ['RAG', '智能问答', '财报检索', '盲测评估'])
+    companyLongtail.push(`${company} ${t}`)
+
+const whitelistHeader = '// 由 web/scripts/generate-companies.mjs 从 annual-registry.json 自动生成，请勿手改；\n' +
+  '// 这是落地页对外展示的唯一口径：物流快递行业真实可查询的公司与报告年度。语料变化时重新构建并提交更新。\n'
 const whitelistBody = whitelistList
   .map(c => `  {code:${JSON.stringify(c.code)},name:${JSON.stringify(c.name)},years:[${c.years.join(',')}]},`)
   .join('\n')
 fs.writeFileSync(path.join(webRoot, 'lib', 'whitelist.generated.ts'),
   `${whitelistHeader}export const WHITELIST = [\n${whitelistBody}\n]\n`)
 
-// —— 登记表口径（仅用于 docs 关键词清单）：report_period 缺失的条目与 name_pending 一样跳过，避免出现「0 年度」。——
-const registry = new Map()
-for (const period of PERIODS) {
-  const file = path.join(repoRoot, 'data', 'metadata', `downloads_${period}.json`)
-  if (!fs.existsSync(file)) continue
-  for (const item of Object.values(JSON.parse(fs.readFileSync(file, 'utf8')))) {
-    if (!item.sec_code || item.name_pending || !item.report_period) continue
-    const entry = registry.get(item.sec_code) ?? {code: item.sec_code, name: item.sec_name, years: new Set()}
-    entry.years.add(Number(item.report_period))
-    registry.set(item.sec_code, entry)
-  }
-}
-
-const companies = [...registry.values()]
-  .map(c => ({code: c.code, name: c.name, years: [...c.years].sort((a, b) => a - b)}))
-  .sort((a, b) => a.code.localeCompare(b.code))
-
-const companyKeywords = c => [`${c.name}ESG报告`, `${c.name}ESG评级`, `${c.name}可持续发展报告`, `${c.name}社会责任报告`]
-const yearKeywords = c => c.years.map(y => `${c.name} ${y} ESG报告`)
-const coreCount = CORE_KEYWORDS.length
-const companyCount = companies.length * 4  // 每家公司 4 个模板词
-const yearCount = companies.reduce((n, c) => n + c.years.length, 0)
-const total = coreCount + companyCount + yearCount
-
+// —— docs/SEO-KEYWORDS.md：三章组织 ——
+const reportTotal = whitelistList.reduce((n, c) => n + c.years.length, 0)
+const longtail = companyLongtail
 const lines = [
   '# SEO 关键词清单',
   '',
-  `> 由 web/scripts/generate-companies.mjs 基于仓库真实元数据（data/metadata/downloads_*.json）自动生成；`,
-  `> 核心词与 web/lib/seo.ts 保持一致。共 ${total} 条：核心词 ${coreCount}、公司词 ${companyCount}、公司×年度词 ${yearCount}。`,
+  `> 由 web/scripts/generate-companies.mjs 基于 annual-registry.json 与仓库真实实现自动生成；`,
+  `> 三章组织：财报业务维度 / 技术栈维度（三档颗粒度，每词对应仓库真实实现）/ 交叉长尾。`,
+  `> 站点对外承诺的真实可查询范围：物流快递行业 ${whitelistList.length} 家公司 · ${reportTotal} 份年度报告 ·`,
+  `> ${Math.min(...whitelistList.map(c => c.years[0]))}—${Math.max(...whitelistList.map(c => c.years.at(-1)))} 年度。`,
   '',
-  `> 口径注意：本清单为登记表全量口径（${companies.length} 家 / ${yearCount} 份），仅供所有者站外投放使用；`,
-  `> 站点公开承诺的真实可查询范围仅为白名单口径（${whitelistList.length} 家公司 · ${whitelistList.reduce((n, c) => n + c.years.length, 0)} 份报告 · ${whitelistList[0].years[0]}—${whitelistList[0].years.at(-1)} 年度），`,
-  '> 公开页面禁止使用登记表口径。',
+  '## 一、财报业务维度',
   '',
-  '## 核心词',
+  '### 核心词',
   '',
-  ...CORE_KEYWORDS.map(k => `- ${k}`),
+  ...BUSINESS_CORE.map(k => `- ${k}`),
   '',
-  '## 公司词',
+  '### 公司 × 指标 × 年度长尾',
   '',
-  ...companies.map(c => `- **${c.name}（${c.code}）**：${companyKeywords(c).join('、')}`),
+  ...longtail.map(k => `- ${k}`),
   '',
-  '## 公司×年度词',
+  '## 二、技术栈维度',
   '',
-  ...companies.map(c => `- **${c.name}**：${yearKeywords(c).join('、')}`),
+  '### 第一档 宽泛核心词',
+  '',
+  ...TECH_KEYWORDS.slice(0, 17).map(k => `- ${k}`),
+  '',
+  '### 第二档 组件与技法词（对应仓库真实模块）',
+  '',
+  ...TECH_KEYWORDS.slice(17, 43).map(k => `- ${k}`),
+  '',
+  '### 第三档 问题-方案长尾（落地页技术叙事小节）',
+  '',
+  ...TECH_KEYWORDS.slice(43).map(k => `- ${k}`),
+  '',
+  '## 三、交叉长尾（技术栈 × 业务域）',
+  '',
+  ...CROSS_KEYWORDS.map(k => `- ${k}`),
   '',
 ]
 const docsDir = path.join(repoRoot, 'docs')
-if (fs.existsSync(docsDir)) fs.writeFileSync(path.join(docsDir, 'SEO-KEYWORDS.md'), lines.join('\n'))
-console.log(`[seo] 生成白名单清单 ${whitelistList.length} 家（${whitelistList.reduce((n, c) => n + c.years.length, 0)} 份）、关键词 ${total} 条。`)
+fs.writeFileSync(path.join(docsDir, 'SEO-KEYWORDS.md'), lines.join('\n'))
+console.log(`[seo] 白名单 ${whitelistList.length} 家（${reportTotal} 份）、关键词 业务${BUSINESS_CORE.length + longtail.length}+技术${TECH_KEYWORDS.length}+交叉${CROSS_KEYWORDS.length} 条。`)

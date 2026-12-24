@@ -280,3 +280,16 @@ dt{min-width:96px}
  .landing .cta{width:100%}
  .landing .scope p{padding:17px}
 }
+
+/* 技术实现区块（面向工程师受众）：对齐 features/cards 观感，三列网格。 */
+.tech {margin-top:clamp(42px,7vh,78px)}
+.tech h2 {font-size:17px;color:#344d46;margin-bottom:16px}
+.tech-lead {color:#4b665f;font-size:14px;margin-bottom:16px}
+.tech-grid {display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.tech-card {background:white;border:1px solid var(--border);border-radius:16px;padding:20px 21px;
+  box-shadow:0 3px 8px #425e4c04;line-height:1.8}
+.tech-card h3 {font-size:15px;color:#25463e;margin-bottom:8px}
+.tech-card p {font-size:13px;color:#4b665f;margin-bottom:6px}
+.tech-evidence {font-size:12px;color:#77918a}
+.tech-stack {font-size:13px;color:#4b665f;margin-top:14px;line-height:1.8}
+@media(max-width:900px){.tech-grid{grid-template-columns:1fr}}

@@ -1,8 +1,8 @@
-# esg-rag · 中文 ESG 报告研究问答
+# esg-rag · 上市公司年报财报问答（中文）
 
-> **在线演示**：问答系统 **<https://esg.daydayago.top>** —— 无需登录，检索恒经重排，每次回答附全过程面板。
+> **在线演示**：问答系统 **<https://caijing.daydayago.top>** —— 无需登录，检索恒经重排，每次回答附全过程面板。
 
-面向中文 ESG（环境、社会与治理）叙述性报告的本地研究问答系统：对固定的 20 家 A 股上市公司、2022—2025 四个报告年度共 80 份中文全文，提供带原文页码引用的检索问答、双切片策略配对评测与本机可选的实验同步。项目由爬虫、Python 检索服务（PostgreSQL 16 + pgvector）、MinerU 官方解析与百炼 OCR、Next.js 前台与管理后台组成，全部通过 Docker Compose 运行，除 Web 端口外不对外暴露任何服务。
+面向上市公司年度报告（当前为物流快递行业 7 家公司 2020—2025 年报；ESG 语料已归档停用、数据保留可恢复）的本地研究问答系统：对固定的 20 家 A 股上市公司、2022—2025 四个报告年度共 80 份中文全文，提供带原文页码引用的检索问答、双切片策略配对评测与本机可选的实验同步。项目由爬虫、Python 检索服务（PostgreSQL 16 + pgvector）、MinerU 官方解析与百炼 OCR、Next.js 前台与管理后台组成，全部通过 Docker Compose 运行，除 Web 端口外不对外暴露任何服务。
 
 - 仓库：<https://github.com/zhangxinyong12/esg-rag>
 - 许可：代码 MIT；报告 PDF 版权归披露公司与巨潮资讯网，不随本仓库分发
@@ -119,7 +119,7 @@ docker compose exec -T api python -m src.rag.admin     # 输出一次性登录�
 | `DECOMPOSE_ENABLED` | 否 | 查询分解开关：范围解析后用 `qwen-flash` 拆子问题逐路召回；缺省启用，设 `false`/`0`/`no`/`off` 关闭（回退单路检索） | 自定 | `false` |
 | `API_ORIGIN` | 否 | Web 代理的后端源覆盖（本地联调用）：缺省 compose 内 `http://api:8000`，宿主机直跑 api 时设为对应地址 | 自定 | `http://127.0.0.1:8100` |
 | `ROUTING_SCORE_FLOOR` | 否 | 安全层分数门槛：召回融合最高分低于阈值即判超范围并返回客服话术（跳过重排与生成）；缺省 `0.016`（保守值，宁漏拦不误伤），`0` 关闭 | 自定 | `0.02` |
-| `SITE_URL` | 否 | 对外访问地址，web 镜像构建期注入，决定 sitemap/robots/OG 绝对地址；公网部署应设为实际域名 | 自定 | `https://esg.daydayago.top` |
+| `SITE_URL` | 否 | 对外访问地址，web 镜像构建期注入，决定 sitemap/robots/OG 绝对地址；公网部署应设为实际域名 | 自定 | `https://caijing.daydayago.top` |
 
 安全约定：`.env` 与 `.rag/` 已在 `.gitignore` 与 `.dockerignore` 中排除，绝不提交或进入镜像；一次性登录码、访问令牌与完整配置不要粘贴到工单或聊天。多实例隔离见 [RAG.md](RAG.md) 的备份与恢复章节。
 
