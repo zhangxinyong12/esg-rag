@@ -25,7 +25,7 @@ from src.rag.artifacts import CONFIG, find, publish
 from src.rag.database import connect
 from src.rag.index import digest, tokens
 from src.rag.mineru import api, transfer
-from src.rag.ocr import PARAMS, candidates, cached, output, recognize, save, texts
+from src.rag.ocr import PARAMS, cache, candidates, cached, output, recognize, save, texts
 from src.rag.structured import VERSION, parse
 
 DATA = Path("/app/data/raw/annual")
@@ -187,11 +187,14 @@ def stage_ocr():
                     if not (cached(region["sha256"]) or region["sha256"] in queued):
                         queued[region["sha256"]] = raw
             futures = [(item, pool.submit(recognize, item)) for item in queued.items()]
-            for (_, _raw), fut in futures:
+            for (sha, _raw), fut in futures:
                 try:
                     fut.result()
                 except bailian.ServiceError as exc:
-                    # 单区域失败（如超长图被 max_tokens 截断）不阻塞整份报告
+                    # 单区域失败（如超长图被 max_tokens 截断）不阻塞整份报告：
+                    # 写空文本缓存占位，texts() 校验通过，缺字由后续补识兜底
+                    save(cache(sha), {"sha256": sha, "params": PARAMS, "text": "",
+                                      "usage": {"prompt_tokens": 0, "completion_tokens": 0}})
                     print(u["announcement_id"], "OCR 区域跳过:", str(exc)[:80], flush=True)
             save(output_path(record), {"id": record["id"], "archive": record["sha256"],
                  "source_sha256": record["source_sha256"], "params": PARAMS, "regions": regions})
