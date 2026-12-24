@@ -329,7 +329,7 @@ class LeakScannerTests(unittest.TestCase):
         self.assertEqual(r["facts"], [])
         self.assertEqual(r["message"], routing.REPLY_LEAK)
         st = r["pipeline"]["stages"]
-        self.assertEqual(st["generate"]["leak"], {"hit": "ESG报告研究助手"})
+        self.assertEqual(st["generate"]["leak"], {"hit": "财报研究助手"})
         self.assertEqual(st["generate"]["facts"][0]["claim"],
                          LEAKY_FACT["claim"])  # ⑦ 如实保留被拦原始内容
         self.assertEqual(record.call_args.kwargs["status"], "leak_filtered")
