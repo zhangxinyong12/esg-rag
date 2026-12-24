@@ -179,6 +179,8 @@ services:
     volumes:
       - ${ESG_HOME:-./.rag/stack}/keys/loader:/run/db:ro
       - ./data:/app/data:ro
+      # 常驻解析管线把进度快照写 data/raw（api 以只读同路径读取给进度面板）
+      - ./data/raw:/app/data/raw
       - ./.rag/mineru:/app/.rag/mineru
     entrypoint: [python, -m, src.rag.ocr]
   parse:
