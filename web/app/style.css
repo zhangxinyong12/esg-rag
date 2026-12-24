@@ -293,3 +293,32 @@ dt{min-width:96px}
 .tech-evidence {font-size:12px;color:#77918a}
 .tech-stack {font-size:13px;color:#4b665f;margin-top:14px;line-height:1.8}
 @media(max-width:900px){.tech-grid{grid-template-columns:1fr}}
+
+/* 解析进度面板与切片/文档管理对话框 */
+.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600}
+.pill.ok{background:#e7f3ef;color:#25463e}.pill.done{background:#eef4fb;color:#2b4a68}
+.pill.busy{background:#fdf3e3;color:#8a5a12}.pill.idle{background:#f0f2f1;color:#5c6b66}
+.spin{animation:spin 1.1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.dot{width:8px;height:8px;border-radius:99px;background:#2f9e63;display:inline-block}
+.dot.down{background:#c44}
+.progress{width:120px}
+.ingest-rows td progress{width:110px;vertical-align:middle}
+.ingest-rows td small{margin-left:8px;color:var(--muted)}
+.ingest .between small{gap:8px}
+.row-ops{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.op{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border:1px solid var(--border);border-radius:8px;background:white;font-size:12px}
+.op.danger{color:#a33;border-color:#e4c9c9}.op.danger:disabled{opacity:.5}
+.upload{display:inline-flex;align-items:center;gap:5px;padding:7px 13px;border:1px solid var(--green);border-radius:9px;background:#e7f3ef;color:#25463e;font-weight:600;font-size:13px}
+.upload:disabled{opacity:.55}
+.dialog-backdrop{position:fixed;inset:0;background:rgba(20,40,34,.42);display:flex;align-items:center;justify-content:center;z-index:60;padding:20px}
+.dialog{background:white;border-radius:16px;padding:22px 26px;max-width:560px;width:100%;display:flex;flex-direction:column;gap:13px;max-height:86vh;overflow:auto}
+.dialog.wide{max-width:860px}
+.dialog h3{font-size:17px;color:#25463e}
+.dialog label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#4b665f}
+.dialog input{padding:8px 11px;border:1px solid var(--border);border-radius:9px}
+.dialog pre{max-height:260px;overflow:auto;white-space:pre-wrap;font-size:12px;background:#f6f8f7;border:1px solid var(--border);border-radius:10px;padding:12px}
+.dialog .danger{background:#a33;color:white;border:none;padding:8px 14px;border-radius:9px}
+.chunk-full{border:1px solid var(--border);border-radius:10px;padding:12px;background:#fbfcfb}
+.chunk-row{cursor:pointer}.chunk-row:hover{background:#f4f8f6}
+.preview{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#4b665f}
+.notice{color:var(--muted);font-size:12px}

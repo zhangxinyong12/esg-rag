@@ -30,7 +30,8 @@ from src.rag.structured import VERSION, parse
 
 DATA = Path("/app/data/raw/annual")
 BATCHES = Path("/app/.rag/mineru/batches")
-BATCHES.mkdir(parents=True, exist_ok=True)
+# 进度快照落 data/raw（api 容器以 ro 挂载 data，可读此文件给 /admin/ingest-status）。
+STATUS_FILE = Path("/app/data/raw/annual/ingest-status.json")
 
 # registry 条目 → 报告行/解析单元。库内 code 与 id 一律 6 位补零口径（HKEX 2057→205700）。
 def load_reports():
@@ -156,6 +157,9 @@ def stage_collect(wait_minutes=60):
                 print(rid, f"published {pages}页 {elapsed:.1f}min {pages/max(elapsed,0.1):.1f}页/分", flush=True)
                 pending.remove((rid, batch_id, submitted, pages))
             elif state == "failed":
+                rec = BATCHES / (rid + ".json")
+                rec.write_text(json.dumps({**json.loads(rec.read_text(encoding="utf-8")),
+                                           "failed": True}), encoding="utf-8")
                 print(rid, "FAILED:", json.dumps(item, ensure_ascii=False)[:300], flush=True)
                 pending.remove((rid, batch_id, submitted, pages))
             else:
@@ -236,20 +240,83 @@ def stage_build():
     print("BUILD-OK", flush=True)
 
 
-def stage_loop(daily_pages):
-    """常驻循环：每日先尽力收集-OCR-入库已有成果，再用当日预算提交新单元，次日继续。"""
+def build_status(units, ingested_ids, deferred=0, batches_dir=None, probe=find):
+    """进度快照（api /admin/ingest-status 的数据源）。published 按 archives 实存判定。
+    units/目录均可注入，便于单测；probe 默认用 artifacts.find 判定解析完成。"""
+    batches_dir = batches_dir or BATCHES
+    failed_ids = set()
+    for rec in batches_dir.glob("*.json"):
+        try:
+            if json.loads(rec.read_text(encoding="utf-8")).get("failed"):
+                failed_ids.add(rec.stem)
+        except (OSError, ValueError):
+            continue
+    by_report = {}
+    for u in units:
+        r = by_report.setdefault(u["report_id"], dict(
+            rid=u["report_id"], code=u["code"], year=u["year"], title=u["title"],
+            pages_est=u["full_pages"], parts=0, submitted=0, published=0, failed=0))
+        r["parts"] += 1
+        r["published"] += 1 if probe(u) else 0
+        if batches_dir.joinpath(u["announcement_id"] + ".json").exists():
+            r["submitted"] += 1
+        r["failed"] += 1 if u["announcement_id"] in failed_ids else 0
+    reports = []
+    queue = dict(submitted=0, parsing=0, done=0, failed=0, deferred=deferred)
+    for r in by_report.values():
+        if r["rid"] in ingested_ids:
+            r["status"] = "已入库"
+        elif r["published"] and r["published"] == r["parts"]:
+            r["status"] = "已提交"
+        elif r["submitted"]:
+            r["status"] = "解析中"
+        else:
+            r["status"] = "待提交"
+        reports.append(r)
+        queue["submitted"] += r["submitted"]
+        queue["done"] += r["published"]
+        queue["failed"] += r["failed"]
+        queue["parsing"] += r["submitted"] - r["published"] - r["failed"]
+    return dict(reports=sorted(reports, key=lambda x: (x["code"], x["year"])), queue=queue)
+
+
+def write_status(ingested_ids, deferred=0):
+    """原子落盘进度快照（api 以 ro 挂载 data 读取）。"""
+    payload = build_status(UNITS, ingested_ids, deferred)
+    payload["heartbeat"] = time.time()
+    payload["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S+08:00")
+    tmp = STATUS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(STATUS_FILE)
+    q = payload["queue"]
+    print("状态快照:", f"队列 已提交{q['submitted']}/解析中{q['parsing']}/完成{q['done']}/失败{q['failed']}", flush=True)
+
+
+def stage_loop(interval_seconds=300, daily_pages=None):
+    """连续循环：收集-OCR-入库-提交，每轮间隔 interval_seconds 秒，直到全部报告入库。
+    MinerU 侧对超量自动降优先级排队，本地不再 pacing（daily_pages 仅保留兼容）。"""
     while True:
         with connect() as db:  # 报告行先行注册，build 的 FK 不依赖 submit 时序
             register_reports(db, UNITS)
-        stage_collect(wait_minutes=45)
+        stage_collect(wait_minutes=max(1, interval_seconds // 60 - 1))
         stage_ocr()
+        ingested_ids = set()
         try:
             stage_build()
-        except Exception as exc:  # 入库失败不阻塞提交：次日重试（事务保证无半成品）
+            with connect() as db:
+                ingested_ids = {r[0] for r in db.execute(
+                    "SELECT report_id FROM artifacts WHERE report_id = ANY(%s)",
+                    ([u["report_id"] for u in UNITS],)).fetchall()}
+        except Exception as exc:  # 入库失败不阻塞提交：下一轮重试（事务保证无半成品）
             print("BUILD-ERROR:", repr(exc)[:200], flush=True)
         stage_submit(UNITS, daily_pages=daily_pages)
-        print(f"=== 今日循环完成，休眠至次日 ===", flush=True)
-        time.sleep(24 * 3600)
+        try:
+            write_status(ingested_ids)
+        except Exception as exc:
+            print("STATUS-WRITE-ERROR:", repr(exc)[:120], flush=True)
+        remaining = len(UNITS) - sum(1 for u in UNITS if u["report_id"] in ingested_ids)
+        print(f"=== 本轮完成，未入库部分 {remaining} 个，{interval_seconds}s 后继续 ===", flush=True)
+        time.sleep(interval_seconds)
 
 
 STAGES = {"submit": lambda: stage_submit(UNITS),
@@ -264,6 +331,6 @@ if __name__ == "__main__":
     UNITS = expand_units(REPORTS)
     print(f"解析单元: {len(UNITS)} 部分, 总页数 {sum(u['pages'] for u in UNITS)}", flush=True)
     if mode == "loop":
-        stage_loop(budget or 1000)
+        stage_loop(daily_pages=budget)
     else:
         STAGES[mode]()

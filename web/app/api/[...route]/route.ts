@@ -2,9 +2,9 @@ import { backend } from '@/lib/server'
 
 // 同源代理只接受明确的业务路径，管理权限由 Python 在每次访问时复核。
 const routes: Record<string,RegExp> = {
-  GET: /^(health|catalog|admin|reports\/\d{1,24}\/(pdf|pages\/[1-9]\d{0,4}))$/,
-  POST: /^(ask|ask\/stream|session)$/,
-  DELETE: /^session$/,
+  GET: /^(health|catalog|admin|admin\/ingest-status|reports\/\d{1,24}\/(pdf|pages\/[1-9]\d{0,4})|admin\/reports\/\d{1,24}\/chunks(\/\d{1,15})?)$/,
+  POST: /^(ask|ask\/stream|session|admin\/reports)$/,
+  DELETE: /^(session|admin\/reports\/\d{1,24})$/,
   PATCH: /^admin\/\d{1,24}$/,
 }
 
@@ -16,10 +16,16 @@ async function handle(req: Request, context: {params:Promise<{route:string[]}>})
   const host = req.headers.get('host')
   if (!host || !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return fail('仅允许本机访问。',403)
   const headers = new Headers()
-  let body: string | undefined
+  let body: string | ArrayBuffer | undefined
   if (method !== 'GET') {
     if (req.headers.get('origin') !== 'http://'+host) return fail('请从本机应用操作。',403)
-    if (method !== 'DELETE') {
+    if (path === 'admin/reports') {
+      // 年报上传：multipart 原样转发（大小与格式校验在后端）。
+      headers.set('content-type', req.headers.get('content-type') || '')
+      if (Number(req.headers.get('content-length') || 0) > 105 * 1024 * 1024)
+        return fail('文件超过 100MB 上限。',413)
+      body = await req.arrayBuffer()
+    } else if (method !== 'DELETE') {
       if (!req.headers.get('content-type')?.startsWith('application/json')) return fail('需要 JSON。',415)
       if (!req.headers.has('content-length') || Number(req.headers.get('content-length')) > 8192)
         return fail('请求过长。',413)
@@ -38,7 +44,8 @@ async function handle(req: Request, context: {params:Promise<{route:string[]}>})
       if (value) out.set(name,value)
     }
     return new Response(r.body,{status:r.status,headers:out})
-  } catch {
+  } catch (e) {
+    console.error('[proxy]', path, String(e), (e as Error).cause)
     return fail('本机研究服务暂时没有响应，请稍后再试。',503)
   }
 }

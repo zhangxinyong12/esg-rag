@@ -86,6 +86,9 @@ services:
     volumes:
       - ${ESG_HOME:-./.rag/stack}/keys/app:/run/db:ro
       - ./data:/app/data:ro
+      # 管理后台上传/删除年报需写 data/raw（manual 存放、registry 登记、trash 回收区），
+      # 嵌套挂载覆盖 data 的只读限制；其余 data 路径保持只读。
+      - ./data/raw:/app/data/raw
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3)"]
       interval: 10s

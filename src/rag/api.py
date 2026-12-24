@@ -5,19 +5,20 @@ import io
 import json
 import logging
 import os
+import re
 import secrets
 import threading
 import time
 from contextlib import closing, contextmanager
 
 import pypdfium2 as pdf
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import admin, bailian, decompose, metrics_query, routing, search, tracing
-from .corpus import source_path
+from .corpus import ROOT, source_path
 from .database import connect, INDEX
 from .index import digest
 
@@ -68,6 +69,8 @@ class Login(Input):
 
 class Change(Input):
     enabled: bool
+    name: str | None = None   # metadata 编辑（v1：标题与公司名可改，代码/年度建后锁死）
+    title: str | None = None
 
 
 def authorized(request: Request):
@@ -500,18 +503,185 @@ def dashboard(db=Depends(authorized)):
                                 "SELECT extversion FROM pg_extension WHERE extname='vector'").fetchone()[0]))
 
 
+@app.get("/admin/ingest-status")
+def ingest_status(db=Depends(authorized)):
+    """年报解析进度面板数据：管线落盘快照（报告状态/队列/心跳）+ annual 库实时计数。
+    快照由常驻管线每轮（5 分钟间隔）原子写入 data/raw/annual/ingest-status.json。"""
+    path = ROOT / "data/raw/annual/ingest-status.json"
+    try:
+        snap = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise HTTPException(503, "解析管线尚未产出进度快照，请确认 esg-annual-ingest 服务在运行。")
+    counts = {r[0]: (r[1], r[2]) for r in db.execute(
+        """SELECT report_id, count(DISTINCT page), count(*) FROM chunks GROUP BY report_id""").fetchall()}
+    reports = []
+    for r in snap.get("reports", []):
+        pages_done, chunks = counts.get(r["rid"], (0, 0))
+        est = r.get("pages_est") or 0
+        reports.append(dict(r, pages_done=pages_done, chunks=chunks,
+                            progress=round(min(pages_done / est, 1), 3) if est else 0))
+    # 心跳 15 分钟内视为运行中（轮询间隔 5 分钟，容忍单轮收集耗时）。
+    running = time.time() - snap.get("heartbeat", 0) < 900
+    return dict(reports=reports, queue=snap.get("queue", {}),
+                service=dict(updated_at=snap.get("updated_at"), running=running))
+
+
+@app.get("/admin/reports/{rid}/chunks")
+def report_chunks(rid: str, db=Depends(authorized)):
+    """切片明细（管理后台）：汇总（总数/字符分布/覆盖页数）+切片列表（preview 前 120 字）。"""
+    table = "rag" if INDEX == "baseline" else INDEX
+    rows = db.execute(f"""SELECT id, page, section, body FROM {table}.chunks
+        WHERE report_id=%s ORDER BY page, id""", (rid,)).fetchall()
+    if not rows:
+        raise HTTPException(404, "该报告暂无切片（可能仍在解析中）。")
+    sizes = [len(r[3]) for r in rows]
+    return dict(
+        total_chunks=len(rows), total_chars=sum(sizes),
+        avg_chars=round(sum(sizes) / len(sizes), 1),
+        max_chars=max(sizes), min_chars=min(sizes),
+        pages_covered=len({r[1] for r in rows}),
+        chunks=[dict(id=r[0], page=r[1], section=r[2], chars=len(r[3]),
+                     preview=r[3][:120]) for r in rows])
+
+
+@app.get("/admin/reports/{rid}/chunks/{chunk_id}")
+def chunk_body(rid: str, chunk_id: int, db=Depends(authorized)):
+    """单切片全文（管理后台切片表行展开）。"""
+    table = "rag" if INDEX == "baseline" else INDEX
+    row = db.execute(f"""SELECT id, report_id, page, section, body FROM {table}.chunks
+        WHERE id=%s AND report_id=%s""", (chunk_id, rid)).fetchone()
+    if not row:
+        raise HTTPException(404, "切片不存在或不在该报告内。")
+    return dict(id=row[0], report_id=row[1], page=row[2], section=row[3], body=row[4])
+
+
+@app.post("/admin/reports")
+def upload_report(file: UploadFile, code: str = Form(...), name: str = Form(...),
+                  year: int = Form(...), title: str = Form(...), db=Depends(authorized)):
+    """手动上传年报 PDF：存 data/raw/annual/manual/ 并登记 registry，常驻管线自动解析。
+    校验：PDF 头字节、大小 ≤100MB、必填字段、代码 6 位与年度范围；幂等按 (code, year)。"""
+    if not re.fullmatch(r"\d{6}", code or ""):
+        raise HTTPException(422, "公司代码须为 6 位数字。")
+    if not 2020 <= year <= 2030:
+        raise HTTPException(422, "年度须在 2020-2030 之间。")
+    for label, value in (("公司名", name), ("标题", title)):
+        if not (value or "").strip():
+            raise HTTPException(422, label + "不能为空。")
+    if (file.content_type or "") not in ("application/pdf", "application/octet-stream"):
+        raise HTTPException(415, "仅接受 PDF 文件。")
+    head = file.file.read(5)
+    if not head.startswith(b"%PDF"):
+        raise HTTPException(415, "文件头不符合 PDF 格式。")
+    rest = file.file.read()
+    if len(rest) > 100 * 1024 * 1024:
+        raise HTTPException(413, "文件超过 100MB 上限。")
+    content = head + rest
+    sha = hashlib.sha256(content).hexdigest()
+    manual = ROOT / "data/raw/annual/manual"
+    manual.mkdir(parents=True, exist_ok=True)
+    dest = manual / f"{code}-{year}-manual.pdf"
+    dest.write_bytes(content)
+    import pypdfium2 as _pdf
+    try:
+        pages = len(_pdf.PdfDocument(str(dest)))
+    except Exception:
+        dest.unlink()
+        raise HTTPException(422, "PDF 无法解析，请确认文件完整。") from None
+    rid = f"{code}{year}"
+    with db.transaction():
+        existing = db.execute("SELECT id FROM reports WHERE id=%s", (rid,)).fetchone()
+        if existing:
+            raise HTTPException(409, "该公司该年度的报告已存在，可先删除再上传。")
+        db.execute("""INSERT INTO reports(id,code,name,year,disclosed,title,url,path,sha256,pages)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (rid, code, name, year, year + 1, title, "", f"data/raw/annual/manual/{dest.name}",
+             sha, pages))
+    reg_path = ROOT / "data/raw/annual/annual-registry.json"
+    try:
+        reg = json.loads(reg_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        reg = {}
+    reg[f"{code.lstrip('0') or code}-{year}"] = dict(
+        code=code.lstrip("0") or code, name=name, year=year, title=title,
+        file=f"manual/{dest.name}", sha256=sha, bytes=len(content),
+        pages=pages, disclosed=year + 1, source="manual")
+    tmp = reg_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(reg_path)
+    return dict(id=rid, pages=pages, status="待解析")
+
+
+class DeleteBody(Input):
+    confirm: str
+
+
+@app.delete("/admin/reports/{rid}")
+def delete_report(rid: str, body: DeleteBody, db=Depends(authorized)):
+    """删除报告：级联清理 DB（reports 级联 pages/chunks/artifacts/citations，metrics 手工删）、
+    registry 标 deleted、PDF 移入 data/raw/trash（30 天后再物理清理）。
+    解析中禁删：进度快照状态为解析中时返回 409。"""
+    row = db.execute("SELECT code, name, path FROM reports WHERE id=%s", (rid,)).fetchone()
+    if not row:
+        raise HTTPException(404, "报告不存在。")
+    code, name, rel_path = row[0], row[1], row[2]
+    snap = ROOT / "data/raw/annual/ingest-status.json"
+    if snap.is_file():
+        try:
+            stat = {r["rid"]: r["status"] for r in json.loads(snap.read_text(encoding="utf-8"))
+                    .get("reports", [])}
+            if stat.get(rid) == "解析中":
+                raise HTTPException(409, "该报告解析中，请等待完成后再删除。")
+        except ValueError:
+            pass
+    if body.confirm != name:
+        raise HTTPException(422, "请输入公司名确认删除操作。")
+    with db.transaction():
+        db.execute("DELETE FROM metrics WHERE company_code=%s AND metric_year=%s",
+                   (code, int(rid[-4:])))
+        db.execute("DELETE FROM reports WHERE id=%s", (rid,))  # 级联 pages/chunks/artifacts
+    pdf = ROOT / rel_path if rel_path.startswith("data/") else ROOT / "data" / rel_path
+    if pdf.is_file():
+        trash = ROOT / "data/raw/trash"
+        trash.mkdir(parents=True, exist_ok=True)
+        pdf.replace(trash / (rid + "-" + pdf.name))
+    reg_path = ROOT / "data/raw/annual/annual-registry.json"
+    if reg_path.is_file():
+        try:
+            reg = json.loads(reg_path.read_text(encoding="utf-8"))
+            year = rid[-4:]
+            key = next((k for k in reg if k.endswith("-" + year)
+                        and reg[k].get("code", "").ljust(6, "0") == code), None)
+            if key:
+                reg[key]["deleted"] = True
+                tmp = reg_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
+                tmp.replace(reg_path)
+        except (OSError, ValueError):
+            pass
+    return dict(deleted=rid)
+
+
 @app.patch("/admin/{rid}")
 def update(rid: str, change: Change, db=Depends(authorized)):
     with db.transaction():
-        table = "rag" if INDEX == "baseline" else "mineru"
-        row = db.execute(f"UPDATE {table}.reports SET enabled=%s WHERE id=%s RETURNING enabled",
-                         (change.enabled, rid)).fetchone()
+        table = "rag" if INDEX == "baseline" else INDEX
+        sets = ["enabled=%s"]
+        params: list = [change.enabled]
+        if change.name is not None and change.name.strip():
+            sets.append("name=%s")
+            params.append(change.name.strip())
+        if change.title is not None and change.title.strip():
+            sets.append("title=%s")
+            params.append(change.title.strip())
+        params.append(rid)
+        row = db.execute(f"UPDATE {table}.reports SET {','.join(sets)} WHERE id=%s "
+                         "RETURNING enabled,name,title", tuple(params)).fetchone()
         if not row:
             raise HTTPException(404, "没有这份报告。")
         # 报告状态跟随公告 ID，即使在切换索引后也不能悄悄重新启用。
         other = "rag" if table == "mineru" else "mineru"
         db.execute(f"UPDATE {other}.reports SET enabled=%s WHERE id=%s", (change.enabled, rid))
-    return {"enabled": row[0]}
+    return {"enabled": row[0], "name": row[1], "title": row[2]}
 
 
 def original(request, rid, page):

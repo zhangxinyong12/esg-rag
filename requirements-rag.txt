@@ -5,6 +5,8 @@ python-dotenv>=1.0,<2
 fastapi>=0.115,<1
 uvicorn>=0.34,<1
 psycopg[binary]>=3.2,<4
+# 管理后台上传年报（multipart 表单解析）
+python-multipart>=0.0.20,<1
 pillow>=11,<14
 tiktoken==0.12.0
 # 仅测试使用：tests/test_ask_stream.py 经 httpx 流式断言 SSE 端点

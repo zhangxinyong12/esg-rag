@@ -60,8 +60,10 @@ export type Dashboard = {
 export async function request<T>(path:string, method='GET', data?:unknown):Promise<T> {
   let r:Response
   try {
+    const isForm = data instanceof FormData
     r = await fetch('/api/'+path, {method,cache:'no-store',
-      headers:{'content-type':'application/json'}, body: data===undefined ? undefined : JSON.stringify(data)})
+      headers:isForm ? undefined : {'content-type':'application/json'},
+      body: data===undefined ? undefined : isForm ? data : JSON.stringify(data)})
   } catch {
     throw new Error('连接失败，请检查本地服务后重试。')
   }
@@ -70,3 +72,16 @@ export async function request<T>(path:string, method='GET', data?:unknown):Promi
   if (!r.ok || !result) throw new ApiError(result?.detail || result?.message || '请求未完成，请稍后重试。', result?.pipeline)
   return result
 }
+
+// 解析进度面板数据（GET /admin/ingest-status，30 秒自动刷新）。
+export type IngestReport = {rid:string; code:string; year:number; title:string; status:string;
+  pages_est:number; parts:number; submitted:number; published:number; failed:number;
+  pages_done:number; chunks:number; progress:number}
+export type IngestStatus = {reports:IngestReport[];
+  queue:{submitted:number; parsing:number; done:number; failed:number; deferred:number};
+  service:{updated_at:string; running:boolean}}
+// 切片明细（GET /admin/reports/{rid}/chunks）。
+export type ChunkSummary = {total_chunks:number; total_chars:number; avg_chars:number;
+  max_chars:number; min_chars:number; pages_covered:number;
+  chunks:{id:string; page:number; section:string; chars:number; preview:string}[]}
+export type ChunkBody = {id:string; report_id:string; page:number; section:string; body:string}

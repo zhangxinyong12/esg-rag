@@ -1,0 +1,19 @@
+[Unit]
+Description=ESG annual report ingest pipeline (MinerU submit/collect/OCR/build)
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/esg-rag
+# systemd 直接加载 .env：compose run 的 -e 无值形式从本进程环境继承凭据，不落日志。
+EnvironmentFile=/opt/esg-rag/.env
+# ESG_INDEX=annual 与生产 .env 一致（财报版全量上线后同 schema）。
+ExecStart=/usr/bin/docker compose -p esg-rag-prod --profile tools run --rm -T -v /opt/esg-rag/scripts:/app/scripts:ro -v /opt/esg-rag/src:/app/src:ro -e ESG_INDEX=annual -e MINERU_API_TOKEN --entrypoint python ocr /app/scripts/annual/pipeline.py loop
+Restart=on-failure
+RestartSec=120
+# 解析与嵌入依赖外网 API，偶发抖动由 Restart 覆盖；磁盘写集中在 /opt/esg-rag/.rag。
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
