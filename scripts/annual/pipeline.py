@@ -203,12 +203,12 @@ def stage_build():
                 seq, prev = 0, rid
             if not find(u):
                 continue
-            ingested = db.execute("SELECT checksum FROM artifacts WHERE report_id=%s",
-                                  (rid,)).fetchone()
+            # 报告粒度幂等：同一报告存在多份等价解析包（重切分 sha 不同）时，
+            # artifacts 有行即代表完整入库过（单事务），跳过重复部分。
+            if db.execute("SELECT 1 FROM artifacts WHERE report_id=%s", (rid,)).fetchone():
+                continue
             pages, parts, record = parse(u)
             offset = u["offset"]
-            if ingested and ingested[0] == record["sha256"]:
-                continue  # 同版本解析包已入库，重复部分（如重复提交的切分）不再写库
             db.execute("""INSERT INTO artifacts VALUES (%s,%s,%s,%s) ON CONFLICT (report_id) DO UPDATE
                 SET checksum=EXCLUDED.checksum, version=EXCLUDED.version, path=EXCLUDED.path""",
                 (rid, record["sha256"], VERSION, record["path"]))
