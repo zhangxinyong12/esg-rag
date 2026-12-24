@@ -114,7 +114,9 @@ def physical_pages(layout, entries):
                     carry.append({"type": "text", "text": text[cut:], "page_idx": idx+1})
                     break
             else:
-                raise ValueError(f"无法确认跨页段落的物理页 {idx+1}")
+                # OCR 缺字（空缓存占位）或文本差异导致定位不到拆分点：保留原状不拆页，
+                # 该段尾页码近似为前页，缺字由后续补识兜底。
+                print(f"跨页段落未拆分 p{idx+1}: {suffix[:40]}", flush=True)
         if carry:
             entries[idx+1][:0] = carry
 
