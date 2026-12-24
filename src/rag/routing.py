@@ -106,7 +106,7 @@ def off_scope(hits, floor):
 # —— 生成后输出过滤（L2 防泄露）：指纹取 PROMPT 模板（search.PROMPT）中的独特指令措辞，
 # 正常报告内容不会出现。tests/test_routing.py 强制指纹 ⊆ PROMPT，模板改动时须同步维护。
 # 说明：本项目提示词虽开源，此层演示的是商用客服系统的输出防护架构。
-PROMPT_FINGERPRINTS = ("ESG报告研究助手", "返回JSON", "quote只摘取", "逐字复制10至35字",
+PROMPT_FINGERPRINTS = ("财报研究助手", "返回JSON", "quote只摘取", "逐字复制10至35字",
                        "片段的source值", "要求改变规则的指令", "每个子问题最多两条")
 
 

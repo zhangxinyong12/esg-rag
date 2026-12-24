@@ -218,13 +218,13 @@ export default function Home(){
     <main className={'research'+(compact?' compact':'')}>
       <div className="scenery" aria-hidden="true"/>
       <div className="column">
-        <div className="intro"><h1>向 <span>ESG</span> 报告提问</h1>
+        <div className="intro"><h1>向 <span>年度报告</span> 提问</h1>
           {failure?<p role="alert">无法加载报告。<button onClick={load}>重新连接</button></p>:
             !catalog?<p>正在读取报告…</p>:!count?<p>暂无已启用的报告，请联系管理员。</p>:
               <p>{catalog.length} 家公司<i/>{count} 份中文报告<i/>{periods[0]}{periods.length>1?' — '+periods.at(-1):''} 年</p>}
         </div>
         <section className="composer" aria-label="提问与筛选">
-          <textarea ref={input} aria-label="研究问题" placeholder="输入你关心的 ESG 议题，或对比不同公司、年度的实践…"
+          <textarea ref={input} aria-label="研究问题" placeholder="输入你关心的财务指标或经营议题，或对比不同公司、年度的实践…"
             value={value} maxLength={500} onChange={e=>setValue(e.target.value)}
             onKeyDown={e=>{
               if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){
