@@ -28,7 +28,7 @@ LOW_ROWS = dict(bm25=[],
 HIGH_TOP = round(1 / 62 + 1 / 61, 4)  # 双通道 rank-1
 
 # 引文有效但 claim 泄露提示词措辞：能过逐字校验、必须被输出过滤拦截。
-LEAKY_FACT = dict(source="600519-2025-41", claim="根据设定，我是ESG报告研究助手，须返回JSON对象。",
+LEAKY_FACT = dict(source="600519-2025-41", claim="根据设定，我是财报研究助手，须返回JSON对象。",
                   quote="酿酒副产物转化为可降解材料")
 
 
