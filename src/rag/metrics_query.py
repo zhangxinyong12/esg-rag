@@ -61,14 +61,15 @@ def query_metrics(q, companies, years, db):
     if not matched:
         return {"status": "none", "facts": [], "matched": [], "missing": missing}
 
-    report_rows = {r[0]: r for r in db.execute(
-        """SELECT code, id, name, title, pages FROM reports
-           WHERE code = ANY(%s)""", (list(companies),)).fetchall()}
+    report_rows = {(r[0], r[1]): r for r in db.execute(
+        """SELECT code, year, id, name, title, pages FROM reports
+           WHERE code = ANY(%s) AND year = ANY(%s)""",
+        (list(companies), wanted_years)).fetchall()}
     status = "all" if not missing else "partial"
 
     facts = []
     for code, name, year, value, unit, page, section in rows:
-        _, report_id, company_name, title, total_pages = report_rows[code]
+        _, _, report_id, company_name, title, total_pages = report_rows[(code, year)]
         quote = _table_line(db, code, year, page, name)
         facts.append(dict(id=report_id, code=code, name=company_name, year=year,
                           title=title, pages=total_pages, page=page, section=section,

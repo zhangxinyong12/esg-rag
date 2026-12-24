@@ -32,7 +32,9 @@ def fake_db(metrics_rows=(), chunk_bodies=(), report_rows=()):
 
 METRIC_ROW = ("600233", "归属于上市公司股东的净利润", 2024, "401,233.39", "万元", 8, "七、近三年主要会计数据和财务指标 / (一 )主要会计数据")
 CHUNK_ROW = ("主要会计数据 | 2024 年 | 2023 年\n归属于上市公司股东的净利润 | 401,233.39 | 372,254.23 | 7.78")
-REPORT_ROW = ("600233", "1223374217", "圆通速递", "圆通速递股份有限公司2024年年度报告", 301)
+REPORT_ROW_2023 = ("600233", 2023, "1219832303", "圆通速递", "圆通速递股份有限公司2023年年度报告", 310)
+REPORT_ROW_2024 = ("600233", 2024, "1223374217", "圆通速递", "圆通速递股份有限公司2024年年度报告", 301)
+REPORT_ROW = REPORT_ROW_2024
 
 
 class ExtractTests(unittest.TestCase):
@@ -97,13 +99,27 @@ class QueryMetricsTests(unittest.TestCase):
         rows = [METRIC_ROW,
                 ("600233", "归属于上市公司股东的净利润", 2025, "432,235.06", "万元", 8,
                  "七、近三年主要会计数据和财务指标 / (一 )主要会计数据")]
+        report_2025 = ("600233", 2025, "1225153858", "圆通速递",
+                       "圆通速递股份有限公司2025年年度报告", 305)
         db = fake_db(metrics_rows=rows,
                      chunk_bodies=[(CHUNK_ROW,)],
-                     report_rows=[REPORT_ROW, REPORT_ROW])
+                     report_rows=[REPORT_ROW_2024, report_2025])
         r = metrics_query.query_metrics(
             "圆通速递2024和2025年净利润分别是多少？", ["600233"], [2024, 2025], db)
         self.assertEqual(r["status"], "all")
         self.assertEqual({f["year"] for f in r["facts"]}, {2024, 2025})
+
+    def test_fact_report_matches_metric_year(self):
+        # 复现：2024 指标的来源报告必须绑定 (code,2024) 年报，而非任意年份的报告行。
+        db = fake_db(metrics_rows=[METRIC_ROW],
+                     chunk_bodies=[(CHUNK_ROW,)],
+                     report_rows=[REPORT_ROW_2023, REPORT_ROW_2024])
+        r = metrics_query.query_metrics(
+            "圆通速递2024年净利润是多少？", ["600233"], [2024], db)
+        f = r["facts"][0]
+        self.assertEqual(f["id"], "1223374217")
+        self.assertEqual(f["title"], "圆通速递股份有限公司2024年年度报告")
+        self.assertEqual(f["pages"], 301)
 
 
 if __name__ == "__main__":
