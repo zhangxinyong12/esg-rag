@@ -73,7 +73,7 @@ def query_metrics(q, companies, years, db):
         (list(source_ids),)).fetchall()}
     if not source_ids:
         report_rows = {(r[0], r[1]): r for r in db.execute(
-            """SELECT id, code, name, title, pages FROM reports
+            """SELECT code, year, id, name, title, pages FROM reports
                WHERE code = ANY(%s) AND year = ANY(%s)""",
             (list(companies), wanted_years)).fetchall()}
     status = "all" if not missing else "partial"
@@ -83,8 +83,8 @@ def query_metrics(q, companies, years, db):
         if source_id and source_id in report_rows:
             rid, _, company_name, title, total_pages = report_rows[source_id]
         else:
-            _, rid, company_name, title, total_pages = report_rows.get((code, year),
-                                                                       (None, None, code, "", 0))
+            _, _, rid, company_name, title, total_pages = report_rows.get((code, year),
+                                                                          (None, None, None, code, "", 0))
         quote = _table_line(db, source_id or rid, page, name)
         facts.append(dict(id=rid, code=code, name=company_name, year=year,
                           title=title, pages=total_pages,

@@ -144,6 +144,24 @@ class QueryMetricsTests(unittest.TestCase):
         self.assertIsNone(r["facts"][0]["page"])
         self.assertEqual(r["facts"][0]["quote"], "归属于上市公司股东的净利润")
 
+    def test_legacy_rows_fall_back_to_code_year(self):
+        # 复现：未回填 source_report_id 的旧行走 (code, year) 回退，
+        # fact 仍须拿到真实公司名与年报，而非空值/代码。
+        legacy = ("600233", "归属于上市公司股东的净利润", 2024, "401,233.39", "万元", 8,
+                  "七、近三年主要会计数据和财务指标 / (一 )主要会计数据", None)
+        by_code = ("600233", 2024, "1223374217", "圆通速递",
+                   "圆通速递股份有限公司2024年年度报告", 301)
+        db = fake_db(metrics_rows=[legacy],
+                     chunk_bodies=[(CHUNK_ROW,)],
+                     report_rows=[by_code])
+        r = metrics_query.query_metrics(
+            "圆通速递2024年净利润是多少？", ["600233"], [2024], db)
+        f = r["facts"][0]
+        self.assertEqual(f["id"], "1223374217")
+        self.assertEqual(f["name"], "圆通速递")
+        self.assertIn("圆通速递2024年", f["claim"])
+        self.assertEqual(f["page"], 8)
+
     def test_missing_year_not_filled_by_other_year(self):
         # 复现：问 2023 销售费用（表缺该年），不得静默当作全命中；
         # 2023 年该指标必须进 missing 供混合路径定向补齐。
