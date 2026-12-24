@@ -16,10 +16,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import admin, bailian, decompose, routing, search, tracing
+from . import admin, bailian, decompose, metrics_query, routing, search, tracing
 from .corpus import source_path
 from .database import connect, INDEX
 from .index import digest
+
 from .pipeline_trace import PipelineTrace
 from .search import EMPTY, Search, grounded, scope
 
@@ -196,20 +197,36 @@ def run_pipeline(q, companies, years, on_stage=None):
                                    message="所选范围暂无已启用的报告，请调整公司或报告年度。")
                     return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
                 try:
-                    # 查询分解（① 范围解析之后）：复合问题拆子问题+同义扩展；失败/超时回退单路检索。
+                    # 结构化指标直答：指标类问题先查 metrics 表，零 LLM 调用。
+                    # 全命中→直接返回；部分命中→直答 facts + 未命中指标构造子查询走 RAG 补齐；
+                    # 全未命中→纯 RAG 照旧。直答 facts 始终前置合并。
+                    direct = metrics_query.query_metrics(q, codes, years, search.db)
+                    trace.set("metrics_lookup", status=direct["status"],
+                              matched=direct["matched"], missing=direct["missing"])
+                    stage("metrics_lookup")
+                    direct_facts = direct["facts"]
+                    if direct["status"] == "all":
+                        outcome.update(status="direct_answer", facts=direct_facts, message="")
+                        return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
+                    partial = direct["status"] == "partial"
                     texts = [q]
-                    if decompose.enabled():
-                        with trace.stage("decompose"):
-                            subs, error = decompose.plan(q)
-                            usage = bailian.usage_record()
-                            if subs and len(subs) > 1:
-                                texts = subs
-                            trace.set("decompose", sub_queries=texts, fallback=subs is None,
-                                      error=error, model=bailian.CHAT,
-                                      cached=subs is not None and usage is None, usage=usage)
-                        stage("decompose")
-                    else:
-                        stage("decompose", skipped=True)
+                    if partial:
+                        # 未命中指标构造子查询，RAG 专注补齐缺失指标。
+                        texts = list(direct["missing"])
+                    # 查询分解：仅纯 RAG 路径走原问题分解；混合路径子查询已定向。
+                    if not partial:
+                        if decompose.enabled():
+                            with trace.stage("decompose"):
+                                subs, error = decompose.plan(q)
+                                usage = bailian.usage_record()
+                                if subs and len(subs) > 1:
+                                    texts = subs
+                                trace.set("decompose", sub_queries=texts, fallback=subs is None,
+                                          error=error, model=bailian.CHAT,
+                                          cached=subs is not None and usage is None, usage=usage)
+                            stage("decompose")
+                        else:
+                            stage("decompose", skipped=True)
                     vectors = search.prepare(bailian.DEFAULT, texts, trace=trace)
                     # 单问题走原始单路路径（queries=None）；多路按子问题逐路召回。
                     queries = list(zip(texts, vectors)) if len(texts) > 1 else None
@@ -223,7 +240,7 @@ def run_pipeline(q, companies, years, on_stage=None):
                         # 召回后分数门槛判超范围：跳过重排与生成，返回客服话术。
                         outcome.update(status="off_scope", message=routing.REPLY_OFF_SCOPE)
                         return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
-                    if not hits:
+                    if not hits and not direct_facts:
                         outcome.update(status="empty_recall", message=EMPTY)
                         return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
                     facts, missing = grounded(q, hits, search, filters, trace=trace,
@@ -236,6 +253,10 @@ def run_pipeline(q, companies, years, on_stage=None):
                     return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
                 # grounded 只返回已过逐字校验的 facts，条数与 result 一致；
                 # 输出过滤先于引用入库，被拦回答不计入引用统计。
+                if not facts and direct_facts:
+                    # 混合路径下 RAG 未产出：仅返回直答 facts，message 留空。
+                    outcome.update(status="direct_answer", facts=direct_facts, message="")
+                    return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
                 message = " ".join(missing) if facts else EMPTY
                 leak = routing.prompt_leak([claim for _, claim, _ in facts] + [message])
                 if leak:
@@ -252,6 +273,9 @@ def run_pipeline(q, companies, years, on_stage=None):
                         result.append(dict(id=r["id"], code=c.code, name=c.name, year=c.year,
                                            title=r["title"], pages=r["pages"], page=c.page,
                                            section=search.heading(c, quote), claim=claim, quote=quote))
+                if direct_facts:
+                    # 混合响应：结构化直答 facts 前置，RAG facts 后置。
+                    result = [*direct_facts, *result]
                 outcome.update(status="ok" if result else "no_facts", facts=result, message=message)
                 return {"outcome": outcome, "trace": trace, "ms": _elapsed(started)}
     except HTTPException as exc:

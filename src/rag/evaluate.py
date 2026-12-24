@@ -24,8 +24,8 @@ def verify(search):
             SELECT r.code,r.year,c.page,c.body FROM chunks c JOIN reports r ON r.id=c.report_id"""):
         by_page[f"{code}-{year}-{page}"].append(compact(body))
     questions = cases()
-    if len({item["question"] for item in questions}) != 15 or len(questions) != 15:
-        raise ValueError("需要 15 道独立问题")
+    if len({item["question"] for item in questions}) != 17 or len(questions) != 17:
+        raise ValueError("需要 17 道独立问题")
     count, failures = 0, []
     for item in questions:
         codes, years = scope(item["question"])

@@ -62,7 +62,7 @@ class ClassifyTests(unittest.TestCase):
     def test_replies_are_professional_service_copy(self):
         for reply in (routing.REPLY_PROBE, routing.REPLY_CHITCHAT):
             self.assertTrue(reply)
-            self.assertIn("ESG 报告", reply)  # 固定口径：公开 ESG 报告检索问答助手
+            self.assertIn("年度报告", reply)  # 固定口径：公开年度报告财报研究助手
 
 
 class AskRoutingTests(unittest.TestCase):

@@ -45,10 +45,14 @@ class SelectionTests(unittest.TestCase):
 
     def test_questions_cover_comparisons(self):
         items = evaluate.cases()
-        self.assertEqual(len({x["question"] for x in items}), 15)
-        # 评测集证据键与 annual schema 报告 ID 对应（600233 年报试点）。
-        self.assertTrue(all(x["question"].startswith("圆通速递") for x in items))
-        self.assertEqual(sum(len(x["evidence"]) for x in items), 15)
+        self.assertEqual(len({x["question"] for x in items}), 17)
+        # 评测集证据键与 annual schema 报告 ID 对应（600233 年报试点）；
+        # 末尾 2 题为超范围拒答样本（空 evidence = 无可引用页）。
+        content = [x for x in items if x["evidence"]]
+        refusals = [x for x in items if not x["evidence"]]
+        self.assertEqual(len(content), 15)
+        self.assertEqual(len(refusals), 2)
+        self.assertTrue(all(x["question"].startswith("圆通速递") for x in content))
 
 
 class RetrievalTests(unittest.TestCase):
