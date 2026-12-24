@@ -209,18 +209,23 @@ def output_path(record):
 
 
 def stage_build():
+    # 块 id = 报告段基值 + 报告内全文档块序（跨部分连续、续接已入库块数），与圆通存量布局同构；
+    # 不得用「页偏移+部分内块序」——部分块数超过页偏移时会主键相撞。
     seq = 0
     prev = None
     with connect() as db, db.transaction():
         for u in UNITS:
             rid = u["report_id"]
             if rid != prev:
-                seq, prev = 0, rid
+                seq = db.execute("SELECT count(*) FROM chunks WHERE report_id=%s",
+                                 (rid,)).fetchone()[0]
+                prev = rid
             if not find(u):
                 continue
-            # 报告粒度幂等：同一报告存在多份等价解析包（重切分 sha 不同）时，
-            # artifacts 有行即代表完整入库过（单事务），跳过重复部分。
-            if db.execute("SELECT 1 FROM artifacts WHERE report_id=%s", (rid,)).fetchone():
+            # 部分粒度幂等：按本部分页段是否已入库判定。报告粒度会把同一报告的
+            # 后续部分一并跳过（多份等价解析包只入第一部分），故不可用。
+            if db.execute("SELECT 1 FROM pages WHERE report_id=%s AND page BETWEEN %s AND %s LIMIT 1",
+                          (rid, u["offset"] + 1, u["offset"] + u["pages"])).fetchone():
                 continue
             pages, parts, record = parse(u)
             offset = u["offset"]
