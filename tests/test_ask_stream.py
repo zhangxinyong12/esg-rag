@@ -118,14 +118,14 @@ class AskStreamEventTests(StreamHarness):
         events, headers = await self.collect({"question": Q})
         self.assertTrue(headers["content-type"].startswith("text/event-stream"))
         kinds = [kind for kind, _ in events]
-        self.assertEqual(kinds, ["stage", "stage", "stage", "stage", "stage", "stage",
+        self.assertEqual(kinds, ["stage", "stage", "stage", "stage", "stage", "stage", "stage",
                                  "citations", "delta", "delta", "delta", "delta", "done"])
         stages = [data for kind, data in events if kind == "stage"]
         self.assertEqual([s["stage"] for s in stages],
-                         ["routing", "scope", "decompose", "recall", "rerank", "context"])
+                         ["routing", "scope", "metrics_lookup", "decompose", "recall", "rerank", "context"])
         self.assertIn("ms", stages[0])
-        self.assertEqual(stages[2], {"stage": "decompose", "skipped": True})  # 环境关闭分解
-        facts = events[6][1]["facts"]
+        self.assertEqual(stages[3], {"stage": "decompose", "skipped": True})  # 环境关闭分解
+        facts = events[7][1]["facts"]
         self.assertEqual(facts[0]["claim"], FACT["claim"])
         self.assertEqual(set(facts[0]), {"id", "code", "name", "year", "title", "pages",
                                          "page", "section", "claim", "quote"})
@@ -139,8 +139,8 @@ class AskStreamEventTests(StreamHarness):
     async def test_debug_done_carries_pipeline_with_synthesis(self):
         events, _ = await self.collect({"question": Q, "debug": True})
         stages = events[-1][1]["pipeline"]["stages"]
-        self.assertEqual(set(stages), {"routing", "scope", "embed", "recall", "rerank",
-                                       "context", "prompt", "generate", "verify", "synthesis"})
+        self.assertEqual(set(stages), {"routing", "metrics_lookup", "scope", "embed", "recall",
+                                       "rerank", "context", "prompt", "generate", "verify", "synthesis"})
         self.assertEqual(stages["synthesis"]["model"], bailian.CHAT)
         self.assertFalse(stages["synthesis"]["cached"])
         self.assertEqual(stages["synthesis"]["usage"], SYNTH_USAGE)
@@ -170,9 +170,9 @@ class AskStreamEventTests(StreamHarness):
                             text += chunk
         events = parse_sse(text)
         kinds = [kind for kind, _ in events]
-        self.assertEqual(kinds, ["stage", "stage", "stage", "stage", "done"])
+        self.assertEqual(kinds, ["stage", "stage", "stage", "stage", "stage", "done"])
         self.assertEqual([d["stage"] for kind, d in events if kind == "stage"],
-                         ["routing", "scope", "decompose", "recall"])
+                         ["routing", "scope", "metrics_lookup", "decompose", "recall"])
         self.assertEqual(events[-1][1]["message"], EMPTY)
 
     async def test_too_many_combos_reports_error_event(self):
@@ -198,7 +198,7 @@ class AskStreamEventTests(StreamHarness):
         events, _ = await self.collect({"question": Q},
                                   generate=bailian.ServiceError("上游故障"))
         self.assertEqual([kind for kind, _ in events],
-                         ["stage", "stage", "stage", "stage", "stage", "stage", "error"])
+                         ["stage", "stage", "stage", "stage", "stage", "stage", "stage", "error"])
         self.assertIn("暂不可用", events[-1][1]["message"])
 
     async def test_leaky_synthesis_cut_with_safe_reply(self):

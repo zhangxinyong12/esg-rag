@@ -69,6 +69,8 @@ def fake_search(bm25=(), dense=(), chunks=(), parents=(), pages=(), query_keys=(
             return Rows(pages)
         if "rag.query_embeddings" in sql:
             return Rows((k,) for k in params[1] if k in query_keys)
+        if "FROM metrics" in sql:
+            return Rows()
         if "NOT EXISTS" in sql:
             return Rows()
         if "INSERT INTO citations" in sql:
