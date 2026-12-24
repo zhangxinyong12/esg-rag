@@ -19,7 +19,7 @@ function shown(catalog:Company[]|undefined){
   if(fit.length) return fit
   const first=catalog[0]
   return first ? [{title:'开始提问', icon:Sparkles,
-    text:`${first.name}${first.years[0]}年开展了哪些环境与安全管理措施？`, need:{codes:[],years:[]}}] : []
+    text:`${first.name}${first.years.at(-1)}年年度报告中有哪些经营与财务亮点？`, need:{codes:[],years:[]}}] : []
 }
 
 function Selector({items, selected, change, company=false}:{
