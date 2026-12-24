@@ -270,7 +270,7 @@ export default function Home(){
                 <span className="no">[{n}]</span>
                 <div>
                   <button className="where" onClick={()=>setSelected(fact)}>
-                    {fact.name}（{fact.code}）{fact.year} 年 · PDF 第 {fact.page} 页 <ArrowUpRight size={13}/>
+                    {fact.name}（{fact.code}）{fact.year} 年{fact.page ? ` · PDF 第 ${fact.page} 页` : " · 来源页未定位"} <ArrowUpRight size={13}/>
                   </button>
                   <p>{fact.claim}</p>
                 </div>
@@ -282,6 +282,6 @@ export default function Home(){
       </div>
       <SiteFooter note="回答仅依据已启用的报告生成，重要信息请核对 PDF 原页。"/>
     </main>
-    {selected && <Preview report={selected} initial={selected.page} close={()=>setSelected(undefined)}/>}
+    {selected && <Preview report={selected} initial={selected.page ?? 1} close={()=>setSelected(undefined)}/>}
   </>
 }

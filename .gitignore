@@ -20,3 +20,4 @@ data/raw/
 
 # 中证指数官网下载的成分股原始 xls（解析后的白名单 txt/json 可提交）
 *.xls
+docs/archive/

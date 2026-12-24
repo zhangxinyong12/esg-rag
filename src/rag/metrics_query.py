@@ -51,7 +51,8 @@ def query_metrics(q, companies, years, db):
     if not wanted_names or not companies or not wanted_years:
         return {"status": "none", "facts": [], "matched": [], "missing": []}
 
-    rows = db.execute("""SELECT company_code, metric_name, metric_year, value, unit, page, source_section
+    rows = db.execute("""SELECT company_code, metric_name, metric_year, value, unit, page,
+        source_section, source_report_id
         FROM metrics WHERE company_code = ANY(%s) AND metric_year = ANY(%s) AND metric_name = ANY(%s)
         ORDER BY metric_year, metric_name""",
         (list(companies), wanted_years, wanted_names)).fetchall()
@@ -64,31 +65,48 @@ def query_metrics(q, companies, years, db):
     if not matched:
         return {"status": "none", "facts": [], "matched": [], "missing": missing}
 
-    report_rows = {(r[0], r[1]): r for r in db.execute(
-        """SELECT code, year, id, name, title, pages FROM reports
-           WHERE code = ANY(%s) AND year = ANY(%s)""",
-        (list(companies), wanted_years)).fetchall()}
+    # fact 绑定抽取来源报告（source_report_id），页码溯源 100% 准确；
+    # 兼容尚未回填的旧行：缺来源时回退 (code, metric_year) 的年报行。
+    source_ids = {r[7] for r in rows if r[7]}
+    report_rows = {r[0]: r for r in db.execute(
+        """SELECT id, code, name, title, pages FROM reports WHERE id = ANY(%s)""",
+        (list(source_ids),)).fetchall()}
+    if not source_ids:
+        report_rows = {(r[0], r[1]): r for r in db.execute(
+            """SELECT id, code, name, title, pages FROM reports
+               WHERE code = ANY(%s) AND year = ANY(%s)""",
+            (list(companies), wanted_years)).fetchall()}
     status = "all" if not missing else "partial"
 
     facts = []
-    for code, name, year, value, unit, page, section in rows:
-        _, _, report_id, company_name, title, total_pages = report_rows[(code, year)]
-        quote = _table_line(db, code, year, page, name)
-        facts.append(dict(id=report_id, code=code, name=company_name, year=year,
-                          title=title, pages=total_pages, page=page, section=section,
+    for code, name, year, value, unit, page, section, source_id in rows:
+        if source_id and source_id in report_rows:
+            rid, _, company_name, title, total_pages = report_rows[source_id]
+        else:
+            _, rid, company_name, title, total_pages = report_rows.get((code, year),
+                                                                       (None, None, code, "", 0))
+        quote = _table_line(db, source_id or rid, page, name)
+        facts.append(dict(id=rid, code=code, name=company_name, year=year,
+                          title=title, pages=total_pages,
+                          page=page if quote else None, section=section,
                           claim=f"{company_name}{year}年{name}为{value}{(' ' + unit) if unit else ''}",
-                          quote=quote))
+                          quote=quote or name))
     facts.sort(key=lambda f: (f["year"], f["claim"]))
     return {"status": status, "facts": facts, "matched": matched, "missing": missing}
 
 
-def _table_line(db, code, year, page, metric_name):
-    """从该公司年报对应页的切块原文中取含指标名的表格行（逐字引用）。"""
-    rows = db.execute("""SELECT c.body FROM chunks c JOIN reports r ON r.id = c.report_id
-        WHERE r.code = %s AND r.year BETWEEN %s AND %s AND c.page = %s""",
-        (code, year, year + 2, page)).fetchall()
-    for (body,) in rows:
-        for line in body.splitlines():
-            if metric_name in line or metric_name.split("(")[0] in line:
-                return line.strip()
-    return metric_name
+def _table_line(db, report_id, page, metric_name):
+    """来源报告对应页的切块原文中取含指标名的表格行（逐字引用）。
+    该页落空则降级在来源报告全文搜索；仍落空返回 None（调用方去掉页码链接）。"""
+    if not report_id:
+        return None
+    for sql, params in (
+            ("""SELECT body FROM chunks WHERE report_id = %s AND page = %s""",
+             (report_id, page)),
+            ("""SELECT body FROM chunks WHERE report_id = %s AND body LIKE %s
+                ORDER BY page LIMIT 12""", (report_id, f"%{metric_name}%"))):
+        for (body,) in db.execute(sql, params).fetchall():
+            for line in body.splitlines():
+                if metric_name in line or metric_name.split("(")[0] in line:
+                    return line.strip()
+    return None
