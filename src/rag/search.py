@@ -17,8 +17,23 @@ EMPTY = "证据不足，无法依据样本报告回答。"
 
 
 def scope(question, companies=None, years=None, trace=None):
-    with (DATA / "whitelist/000300.csv").open(encoding="utf-8-sig") as f:
-        names = {r["sec_name"].replace(" ", ""): r["sec_code"] for r in csv.DictReader(f)}
+    if INDEX == "annual":
+        # 年报索引：公司词典与年限取自年报登记表（7 家快递，2020-2025，含 HKEX 补零代码）；
+        # 港股简称去掉「-W」后缀以便命中问题里的常用写法。
+        with (DATA / "raw/annual/annual-registry.json").open(encoding="utf-8") as f:
+            reg = json.load(f)
+        names = {}
+        for v in reg.values():
+            code = v["code"].ljust(6, "0")  # 与入库口径一致：HKEX 4 位码右补零（2057→205700）
+            names[v["name"]] = code
+            names[v["name"].replace("-W", "")] = code
+        allowed, year_span = set(names.values()), range(2020, 2026)
+        span_hint, near = "2020 至 2025", ("近六年", "这六年")
+    else:
+        with (DATA / "whitelist/000300.csv").open(encoding="utf-8-sig") as f:
+            names = {r["sec_name"].replace(" ", ""): r["sec_code"] for r in csv.DictReader(f)}
+        allowed, year_span = set(CODES), YEARS
+        span_hint, near = "2022 至 2025", ("近四年", "这四年")
     # 判定依据只记录、不参与判定：问题文本里命中的公司/年度线索。
     basis = {"params": bool(companies or years),
              "names": [n for n in names if n in question],
@@ -28,8 +43,8 @@ def scope(question, companies=None, years=None, trace=None):
     if not companies:
         companies = basis["names"] + basis["codes"]
     codes = {names.get(n, n) for n in companies}
-    if codes - set(CODES):
-        reason = "证据不足，公司不在 20 家样本内，请用清单中的简称或代码"
+    if codes - allowed:
+        reason = "证据不足，公司不在样本内，请用清单中的简称或代码"
         if trace:
             trace.set("scope", error=reason)
         raise ValueError(reason)
@@ -37,10 +52,10 @@ def scope(question, companies=None, years=None, trace=None):
         years = set(basis["years"])
         for a, b in basis["ranges"]:
             years.update(range(int(a), int(b)+1))
-        if "近四年" in question or "这四年" in question:
-            years.update(YEARS)
-    if set(years) - set(YEARS):
-        reason = "证据不足，报告年仅覆盖 2022 至 2025。若问题涉及目标年，请单独指定报告年"
+        if any(k in question for k in near):
+            years.update(year_span)
+    if set(years) - set(year_span):
+        reason = f"证据不足，报告年仅覆盖 {span_hint}。若问题涉及目标年，请单独指定报告年"
         if trace:
             trace.set("scope", error=reason)
         raise ValueError(reason)

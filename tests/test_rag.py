@@ -67,6 +67,21 @@ class RetrievalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             search.scope("测试", ["不存在"])
 
+    def test_scope_annual_index(self):
+        # 年报索引：公司词典与年限取自年报登记表（7 家快递，2020-2025，含 HKEX 补零代码）。
+        with patch.object(search, "INDEX", "annual"):
+            codes, years = search.scope("中通快递2024年的主营业务收入构成是怎样的")
+            self.assertEqual(codes, {"205700"})
+            self.assertEqual(years, {2024})
+            self.assertEqual(search.scope("极兔速递2023年经营亮点"),
+                             ({"151900"}, {2023}))
+            codes, years = search.scope("圆通速递2020年相比2025年有什么变化")
+            self.assertEqual(codes, {"600233"})
+            self.assertEqual(years, {2020, 2025})
+            for q in ("圆通速递2026年", "中通快递2019年"):
+                with self.assertRaisesRegex(ValueError, "证据不足"):
+                    search.scope(q)
+
     def test_tokens_and_header(self):
         self.assertEqual(list(index.tokens("碳排\n放 ESG")), ["碳排", "排放", "esg"])
         self.assertEqual(index.normalize("⻋⽅⾯"), "车方面")
