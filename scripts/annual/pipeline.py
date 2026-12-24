@@ -38,6 +38,8 @@ def load_reports():
     reg = json.loads((DATA / "annual-registry.json").read_text(encoding="utf-8"))
     out = []
     for key, v in sorted(reg.items()):
+        if v.get("deleted"):
+            continue  # 删除流程已级联清理并移走 PDF；跳过防止 register 重新注册
         code = v["code"].ljust(6, "0")
         year = int(key.split("-")[1])
         # 报告 id 口径与既有入库一致：A 股用 cninfo announcement_id，HKEX 用补零 code+year。

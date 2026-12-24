@@ -54,6 +54,29 @@ class BuildStatusTests(unittest.TestCase):
                          (2, 1, 1, 0))
 
 
+class LoadReportsTests(unittest.TestCase):
+    def test_deleted_registry_entries_skipped(self):
+        # 删除流程标 deleted 并移走 PDF 后，register 扫描不得重新注册该报告。
+        tmp = Path(__file__).parent / ".tmp-registry"
+        tmp.mkdir(exist_ok=True)
+        reg = {
+            "600233-2024": dict(code="600233", name="圆通速递", year=2024,
+                                file="manual/x.pdf", sha256="a", pages=1),
+            "999999-2026": dict(code="999999", name="验收测试公司", year=2026,
+                                file="manual/gone.pdf", sha256="b", pages=1,
+                                deleted=True),
+        }
+        (tmp / "annual-registry.json").write_text(json.dumps(reg, ensure_ascii=False),
+                                                  encoding="utf-8")
+        try:
+            with patch.object(annual_pipeline, "DATA", tmp):
+                reports = annual_pipeline.load_reports()
+        finally:
+            (tmp / "annual-registry.json").unlink()
+            tmp.rmdir()
+        self.assertEqual([r["rid"] for r in reports], ["6002332024"])
+
+
 class IngestStatusEndpointTests(unittest.TestCase):
     def _snapshot(self, path: Path):
         path.write_text(json.dumps(dict(
