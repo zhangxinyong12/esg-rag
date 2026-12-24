@@ -186,7 +186,13 @@ def stage_ocr():
                     regions.append(region)
                     if not (cached(region["sha256"]) or region["sha256"] in queued):
                         queued[region["sha256"]] = raw
-            list(pool.map(recognize, queued.items()))
+            futures = [(item, pool.submit(recognize, item)) for item in queued.items()]
+            for (_, _raw), fut in futures:
+                try:
+                    fut.result()
+                except bailian.ServiceError as exc:
+                    # 单区域失败（如超长图被 max_tokens 截断）不阻塞整份报告
+                    print(u["announcement_id"], "OCR 区域跳过:", str(exc)[:80], flush=True)
             save(output_path(record), {"id": record["id"], "archive": record["sha256"],
                  "source_sha256": record["source_sha256"], "params": PARAMS, "regions": regions})
             texts(record)
