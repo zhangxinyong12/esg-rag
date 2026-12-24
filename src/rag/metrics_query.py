@@ -55,9 +55,12 @@ def query_metrics(q, companies, years, db):
         FROM metrics WHERE company_code = ANY(%s) AND metric_year = ANY(%s) AND metric_name = ANY(%s)
         ORDER BY metric_year, metric_name""",
         (list(companies), wanted_years, wanted_names)).fetchall()
+    # 请求按 (指标, 年度) 配对判定：问 2023 年销售费用不得用 2024 行冒充，
+    # missing 构造为自然语句供混合路径的定向子查询使用。
+    wanted = [(n, y) for n in wanted_names for y in wanted_years]
     have = {(r[1], r[2]) for r in rows}
-    matched = [n for n in wanted_names if any(k[0] == n for k in have)]
-    missing = [n for n in wanted_names if n not in matched]
+    matched = [n for n in wanted_names if any((n, y) in have for y in wanted_years)]
+    missing = [f"{y}年{n}" for n, y in wanted if (n, y) not in have]
     if not matched:
         return {"status": "none", "facts": [], "matched": [], "missing": missing}
 

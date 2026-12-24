@@ -81,7 +81,22 @@ class QueryMetricsTests(unittest.TestCase):
             "圆通速递2024年净利润和员工数量分别是多少？", ["600233"], [2024], db)
         self.assertEqual(r["status"], "partial")
         self.assertEqual(r["matched"], ["归属于上市公司股东的净利润"])
-        self.assertEqual(r["missing"], ["员工总数"])
+        self.assertEqual(r["missing"], ["2024年员工总数"])
+
+    def test_missing_year_not_filled_by_other_year(self):
+        # 复现：问 2023 销售费用（表缺该年），不得静默当作全命中；
+        # 2023 年该指标必须进 missing 供混合路径定向补齐。
+        rows = [("600233", "营业收入", 2023, "57,684,349,587.96", "元", 6, "主要财务指标"),
+                ("600233", "营业收入", 2024, "69,032,666,856.95", "元", 116, "合并利润表"),
+                ("600233", "销售费用", 2024, "219,810,608.80", "元", 116, "合并利润表")]
+        db = fake_db(metrics_rows=rows,
+                     chunk_bodies=[(CHUNK_ROW,)],
+                     report_rows=[REPORT_ROW_2023, REPORT_ROW_2024])
+        r = metrics_query.query_metrics(
+            "圆通速递2024年营业收入和2023年销售费用分别是多少？", ["600233"], [2023, 2024], db)
+        self.assertEqual(r["status"], "partial")
+        self.assertEqual(r["missing"], ["2023年销售费用"])
+        self.assertFalse(any(f["year"] == 2023 and "销售费用" in f["claim"] for f in r["facts"]))
 
     def test_none_matched_falls_back(self):
         db = fake_db()
